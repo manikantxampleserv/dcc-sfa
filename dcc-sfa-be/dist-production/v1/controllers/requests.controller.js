@@ -667,8 +667,7 @@ const createRequest = async (data) => {
                                 where: { id: movement.from_customer_id },
                                 select: { depot_id: true },
                             });
-                            movementDepotId =
-                                cust?.depot_id || movement.to_depot_id || null;
+                            movementDepotId = cust?.depot_id || movement.to_depot_id || null;
                         }
                         else {
                             movementDepotId =
@@ -2707,35 +2706,6 @@ exports.requestsController = {
                         }
                     }
                 }
-                // if (
-                //   result.request.request_type === 'RECONCILIATION_APPROVAL' &&
-                //   result.request.request_data
-                // ) {
-                //   try {
-                //     const reqData = JSON.parse(result.request.request_data);
-                //     if (reqData && reqData.van_inventory_id) {
-                //       console.log(
-                //         `Approved RECONCILIATION_APPROVAL request with van_inventory_id detected: requestId=${result.request.id}, vanInventoryId=${reqData.van_inventory_id}`
-                //       );
-                //       const { vanInventoryController } = await import(
-                //         '../controllers/vanInventory.controller'
-                //       );
-                //       await vanInventoryController.processApprovedVanInventoryStock(
-                //         Number(reqData.van_inventory_id),
-                //         userId,
-                //         reqData
-                //       );
-                //       console.log(
-                //         `Completed stock processing for approved RECONCILIATION_APPROVAL request ${reqData.van_inventory_id}`
-                //       );
-                //     }
-                //   } catch (err) {
-                //     console.error(
-                //       'Error processing approved van inventory stock from reconciliation approval:',
-                //       err
-                //     );
-                //   }
-                // }
                 if (result.request.request_type === 'RECONCILIATION_APPROVAL' &&
                     result.request.reference_id) {
                     try {
@@ -3088,7 +3058,9 @@ exports.requestsController = {
                 if (!unapprovedSequencesMap.has(approval.request_id)) {
                     unapprovedSequencesMap.set(approval.request_id, []);
                 }
-                unapprovedSequencesMap.get(approval.request_id).push(approval.sequence);
+                unapprovedSequencesMap
+                    .get(approval.request_id)
+                    .push(approval.sequence);
             });
             const filteredApprovals = validApprovals.filter(approval => {
                 const request = approval.sfa_d_requests_approvals_request;

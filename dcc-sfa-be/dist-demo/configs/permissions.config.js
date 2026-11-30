@@ -35,6 +35,58 @@ const isAdminRole = (roleName) => {
 };
 exports.isAdminRole = isAdminRole;
 /**
+ * @constant PERMISSION_ALIASES
+ * @description Alias mappings for permission names to ensure singular/plural and legacy compatibility
+ */
+const PERMISSION_ALIASES = {
+    promotion_materials_issue_create: [
+        'promotion_materials_issue_create',
+        'promotion_material_issue_create',
+        'promotion_materials_create',
+    ],
+    promotion_materials_issue_read: [
+        'promotion_materials_issue_read',
+        'promotion_material_issue_read',
+        'promotion_materials_read',
+    ],
+    promotion_materials_issue_update: [
+        'promotion_materials_issue_update',
+        'promotion_material_issue_update',
+        'promotion_materials_update',
+    ],
+    promotion_materials_issue_delete: [
+        'promotion_materials_issue_delete',
+        'promotion_material_issue_delete',
+        'promotion_materials_delete',
+    ],
+    promotion_material_issue_create: [
+        'promotion_material_issue_create',
+        'promotion_materials_issue_create',
+        'promotion_materials_create',
+    ],
+    promotion_material_issue_read: [
+        'promotion_material_issue_read',
+        'promotion_materials_issue_read',
+        'promotion_materials_read',
+    ],
+    promotion_material_issue_update: [
+        'promotion_material_issue_update',
+        'promotion_materials_issue_update',
+        'promotion_materials_update',
+    ],
+    promotion_material_issue_delete: [
+        'promotion_material_issue_delete',
+        'promotion_materials_issue_delete',
+        'promotion_materials_delete',
+    ],
+    promotion_materials_read: [
+        'promotion_materials_read',
+        'promotion_material_read',
+        'promotion_material_issue_read',
+        'promotion_materials_issue_read',
+    ],
+};
+/**
  * @function hasPermission
  * @description Checks if user has a specific permission
  * @description Supports wildcard '*' permission for super admin
@@ -46,7 +98,14 @@ const hasPermission = (userPermissions, permissionName) => {
     if (userPermissions.includes('*')) {
         return true;
     }
-    return userPermissions.includes(permissionName);
+    if (userPermissions.includes(permissionName)) {
+        return true;
+    }
+    const aliases = PERMISSION_ALIASES[permissionName];
+    if (aliases && aliases.some(alias => userPermissions.includes(alias))) {
+        return true;
+    }
+    return false;
 };
 /**
  * @function hasModulePermission
@@ -124,7 +183,8 @@ const MODULE_DISPLAY_NAMES = {
     'kpi-target': 'KPI Target',
     survey: 'Survey',
     promotions: 'Promotions',
-    'promotion-materials': 'Promotion Materials Issue',
+    'promotion-materials': 'Promotion Materials',
+    'promotion-materials-issue': 'Promotion Materials Issue',
     order: 'Order',
     return: 'Return',
     payment: 'Payment',
