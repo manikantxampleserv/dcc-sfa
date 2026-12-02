@@ -13,6 +13,10 @@ router.post('/reports/visits', auth_middleware_1.authenticateToken, dynamicUploa
 // requirePermission([{ module: 'visit', action: 'create' }]),
 visits_controller_1.visitsController.bulkUpsertVisits);
 router.get('/reports/visits', auth_middleware_1.authenticateToken, (0, auth_middleware_1.requirePermission)([{ module: 'visit', action: 'read' }]), visits_controller_1.visitsController.getAllVisits);
+router.get('/reports/visits/export', auth_middleware_1.authenticateToken, (0, auth_middleware_1.requirePermission)([
+    { module: 'visit', action: 'read' },
+    { module: 'report', action: 'read' },
+]), visits_controller_1.visitsController.exportVisits);
 router.get('/reports/visits/:id', auth_middleware_1.authenticateToken, (0, auth_middleware_1.requirePermission)([{ module: 'visit', action: 'read' }]), visits_controller_1.visitsController.getVisitsById);
 router.put('/reports/visits/:id', auth_middleware_1.authenticateToken, dynamicUpload_middleware_1.dynamicVisitUpload, (0, audit_middleware_1.auditUpdate)('visits'), 
 // requirePermission([{ module: 'visit', action: 'update' }]),

@@ -362,6 +362,7 @@ export const importExportController = {
             ? parsedFilters
             : undefined,
         rawFilters: req.query,
+        user: (req as any).user,
         limit: limit ? parseInt(limit as string) : undefined,
         orderBy: { [sortField as string]: sortOrder },
       };

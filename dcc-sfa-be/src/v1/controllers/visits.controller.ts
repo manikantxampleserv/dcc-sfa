@@ -10,6 +10,8 @@ import {
   getContainerGroupUsers,
 } from '../utils/inventory.utils';
 import { isAdminRole } from '../../configs/permissions.config';
+import { getTimeFilter } from '../../utils/dateFilters';
+import { VisitsImportExportService } from '../services/implementations/visits.import-export.service';
 
 interface VisitSerialized {
   id: number;
@@ -2560,6 +2562,9 @@ export const visitsController = {
         status,
         isActive,
         startDate,
+        time_filter,
+        start_date,
+        end_date,
       } = req.query;
 
       const pageNum = Math.max(1, parseInt(page as string, 10) || 1);
@@ -2616,7 +2621,26 @@ export const visitsController = {
         console.log('Filtering by sales_person_id:', salesPersonIdNum);
       }
 
-      if (startDate) {
+      const timeBasedDateFilter = getTimeFilter(
+        time_filter as string | undefined,
+        start_date as string | undefined,
+        end_date as string | undefined
+      );
+
+      if (timeBasedDateFilter) {
+        if (!filters.AND) filters.AND = [];
+        filters.AND.push({
+          OR: [
+            { visit_date: timeBasedDateFilter },
+            {
+              AND: [
+                { visit_date: null },
+                { createdate: timeBasedDateFilter },
+              ],
+            },
+          ],
+        });
+      } else if (startDate) {
         console.log('Processing startDate:', startDate);
 
         const start = new Date(startDate as string);
@@ -3972,6 +3996,40 @@ export const visitsController = {
       res.status(500).json({
         message: error.message,
         stack: process.env.NODE_ENV === 'development' ? error.stack : undefined,
+      });
+    }
+  },
+
+  /**
+   * @function exportVisits
+   * @description Export filtered visits to Excel matching the Visit Report template
+   * @param {any} req - Express request
+   * @param {any} res - Express response
+   */
+  async exportVisits(req: any, res: any) {
+    try {
+      const exportService = new VisitsImportExportService();
+      const buffer = await exportService.exportToExcel({
+        rawFilters: req.query,
+        user: req.user,
+        orderBy: { visit_date: 'desc' },
+      });
+
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename=visits_export_${Date.now()}.xlsx`
+      );
+      res.setHeader('Content-Length', buffer.length.toString());
+      res.send(buffer);
+    } catch (error: any) {
+      console.error('Export Visits Error:', error);
+      res.status(500).json({
+        success: false,
+        message: error.message || 'Failed to export visits',
       });
     }
   },

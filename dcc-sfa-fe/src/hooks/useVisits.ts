@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createVisit,
   deleteVisit,
+  exportVisitsReport,
   fetchVisitById,
   fetchVisits,
   updateVisit,
@@ -125,6 +126,22 @@ export const useDeleteVisit = (options?: {
       options?.onSuccess?.(data, variables);
     },
     onError: options?.onError,
+  });
+};
+
+/**
+ * Hook to export visits report to Excel
+ */
+export const useExportVisits = () => {
+  return useApiMutation({
+    mutationFn: async (params?: GetVisitsParams) => {
+      await exportVisitsReport(params);
+      return {
+        success: true,
+        message: 'Visits exported to Excel successfully',
+      };
+    },
+    loadingMessage: 'Exporting visits to Excel...',
   });
 };
 

@@ -40,6 +40,8 @@ exports.VisitsImportExportService = void 0;
 const import_export_service_1 = require("../base/import-export.service");
 const client_1 = require("@prisma/client");
 const prisma_client_1 = __importDefault(require("../../../configs/prisma.client"));
+const dateFilters_1 = require("../../../utils/dateFilters");
+const permissions_config_1 = require("../../../configs/permissions.config");
 class VisitsImportExportService extends import_export_service_1.ImportExportService {
     modelName = 'visits';
     displayName = 'Visits';
@@ -882,23 +884,122 @@ class VisitsImportExportService extends import_export_service_1.ImportExportServ
             data: updateData,
         });
     }
+    /**
+     * @method exportToExcel
+     * @description Export visits to Excel matching the Visit Report sample format with date range & filter support
+     * @param {any} options - Export query and filter options
+     * @returns {Promise<Buffer>} Excel file buffer
+     */
     async exportToExcel(options = {}) {
+        const rawFilters = {
+            ...(options.rawFilters || {}),
+            ...(options.filters && !options.filters.OR ? options.filters : {}),
+        };
+        const where = {};
+        if (options.user && !(0, permissions_config_1.isAdminRole)(options.user.role)) {
+            const userDepots = await prisma_client_1.default.user_depots.findMany({
+                where: { user_id: options.user.id },
+                select: { depot_id: true },
+            });
+            const depotIds = userDepots
+                .map((ud) => ud.depot_id)
+                .filter((id) => id !== null);
+            if (depotIds.length > 0) {
+                where.visits_salesperson = {
+                    users_depots_users: {
+                        some: {
+                            depot_id: { in: depotIds },
+                        },
+                    },
+                };
+            }
+            else {
+                where.id = -1;
+            }
+        }
+        if (rawFilters.isActive && ['Y', 'N'].includes(String(rawFilters.isActive))) {
+            where.is_active = String(rawFilters.isActive);
+        }
+        else if (rawFilters.status &&
+            ['active', 'inactive'].includes(String(rawFilters.status).toLowerCase())) {
+            where.is_active =
+                String(rawFilters.status).toLowerCase() === 'active' ? 'Y' : 'N';
+        }
+        else if (rawFilters.status && rawFilters.status !== 'all') {
+            where.status = String(rawFilters.status);
+        }
+        const spId = rawFilters.sales_person_id ?? rawFilters.salesperson;
+        if (spId !== undefined && spId !== '' && spId !== 'all') {
+            const spIdNum = Number(spId);
+            if (!isNaN(spIdNum)) {
+                where.sales_person_id = spIdNum;
+            }
+        }
+        const timeBasedDateFilter = (0, dateFilters_1.getTimeFilter)(rawFilters.time_filter ? String(rawFilters.time_filter) : undefined, rawFilters.start_date ? String(rawFilters.start_date) : undefined, rawFilters.end_date ? String(rawFilters.end_date) : undefined);
+        if (timeBasedDateFilter) {
+            if (!where.AND)
+                where.AND = [];
+            where.AND.push({
+                OR: [
+                    { visit_date: timeBasedDateFilter },
+                    {
+                        AND: [{ visit_date: null }, { createdate: timeBasedDateFilter }],
+                    },
+                ],
+            });
+        }
+        const searchStr = rawFilters.search ? String(rawFilters.search).trim() : '';
+        if (searchStr) {
+            where.OR = [
+                { purpose: { contains: searchStr } },
+                { status: { contains: searchStr } },
+                { visit_notes: { contains: searchStr } },
+                {
+                    visit_customers: {
+                        OR: [
+                            { name: { contains: searchStr } },
+                            { code: { contains: searchStr } },
+                            { phone_number: { contains: searchStr } },
+                        ],
+                    },
+                },
+                {
+                    visits_salesperson: {
+                        name: { contains: searchStr },
+                    },
+                },
+            ];
+        }
+        else if (options.filters?.OR) {
+            where.OR = options.filters.OR;
+        }
         const query = {
-            where: options.filters,
-            orderBy: options.orderBy || { visit_date: 'desc' },
+            where,
+            orderBy: options.orderBy || [{ visit_date: 'desc' }, { id: 'desc' }],
             include: {
                 visit_customers: {
                     select: {
+                        id: true,
                         name: true,
                         code: true,
-                        phone_number: true,
-                        city: true,
+                        route_id: true,
+                        customer_routes: {
+                            select: {
+                                name: true,
+                                code: true,
+                            },
+                        },
                     },
                 },
                 visits_salesperson: {
                     select: {
+                        id: true,
                         name: true,
-                        email: true,
+                        user_role: {
+                            select: {
+                                name: true,
+                            },
+                        },
                     },
                 },
                 visit_routes: {
@@ -907,19 +1008,11 @@ class VisitsImportExportService extends import_export_service_1.ImportExportServ
                         code: true,
                     },
                 },
-                visit_zones: {
+                route_exceptions: {
                     select: {
-                        name: true,
-                        code: true,
-                    },
-                },
-                _count: {
-                    select: {
-                        competitor_activity: true,
-                        cooler_inspections: true,
-                        product_facing: true,
-                        visit_attachments: true,
-                        visit_tasks: true,
+                        exception_type: true,
+                        exception_reason: true,
+                        remarks: true,
                     },
                 },
             },
@@ -927,217 +1020,211 @@ class VisitsImportExportService extends import_export_service_1.ImportExportServ
         if (options.limit)
             query.take = options.limit;
         const data = await this.getModel().findMany(query);
-        const ExcelJS = await Promise.resolve().then(() => __importStar(require('exceljs')));
-        const workbook = new ExcelJS.Workbook();
-        const worksheet = workbook.addWorksheet(this.displayName);
-        const exportColumns = [
-            { header: 'ID', key: 'id', width: 12 },
-            { header: 'Visit ID', key: 'id', width: 12 },
-            ...this.columns,
-            { header: 'Customer Name', key: 'customer_name', width: 25 },
-            { header: 'Customer Code', key: 'customer_code', width: 20 },
-            { header: 'Customer City', key: 'customer_city', width: 20 },
-            { header: 'Salesperson Name', key: 'salesperson_name', width: 25 },
-            { header: 'Salesperson Email', key: 'salesperson_email', width: 30 },
-            { header: 'Route Name', key: 'route_name', width: 25 },
-            { header: 'Zone Name', key: 'zone_name', width: 25 },
-            { header: 'Competitor Activities', key: 'competitor_count', width: 20 },
-            { header: 'Cooler Inspections', key: 'cooler_count', width: 18 },
-            { header: 'Product Facings', key: 'facing_count', width: 18 },
-            { header: 'Attachments', key: 'attachment_count', width: 15 },
-            { header: 'Tasks', key: 'task_count', width: 15 },
-            { header: 'Created Date', key: 'created_date', width: 20 },
-            { header: 'Created By', key: 'created_by', width: 15 },
-            { header: 'Updated Date', key: 'updated_date', width: 20 },
-            { header: 'Updated By', key: 'updated_by', width: 15 },
-        ];
-        worksheet.columns = exportColumns.map(col => ({
-            header: col.header,
-            key: col.key,
-            width: col.width || 20,
-        }));
-        const headerRow = worksheet.getRow(1);
-        headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-        headerRow.fill = {
-            type: 'pattern',
-            pattern: 'solid',
-            fgColor: { argb: 'FF4472C4' },
-        };
-        headerRow.alignment = { vertical: 'middle', horizontal: 'center' };
-        headerRow.height = 25;
-        const exportData = await this.transformDataForExport(data);
-        let totalVisits = 0;
-        let completedVisits = 0;
-        let plannedVisits = 0;
-        let cancelledVisits = 0;
-        let totalAmountCollected = 0;
-        let totalOrdersCreated = 0;
-        const purposeCount = {};
-        const statusCount = {};
-        const salespersonVisits = {};
-        exportData.forEach((row, index) => {
-            const visit = data[index];
-            row.id = visit.id;
-            row.customer_name = visit.visit_customers?.name || '';
-            row.customer_code = visit.visit_customers?.code || '';
-            row.customer_city = visit.visit_customers?.city || '';
-            row.salesperson_name = visit.visits_salesperson?.name || '';
-            row.salesperson_email = visit.visits_salesperson?.email || '';
-            row.route_name = visit.visit_routes?.name || '';
-            row.zone_name = visit.visit_zones?.name || '';
-            row.competitor_count = visit._count?.competitor_activity || 0;
-            row.cooler_count = visit._count?.cooler_inspections || 0;
-            row.facing_count = visit._count?.product_facing || 0;
-            row.attachment_count = visit._count?.visit_attachments || 0;
-            row.task_count = visit._count?.visit_tasks || 0;
-            totalVisits++;
-            if (visit.status === 'completed')
-                completedVisits++;
-            if (visit.status === 'planned')
-                plannedVisits++;
-            if (visit.status === 'cancelled')
-                cancelledVisits++;
-            if (visit.amount_collected) {
-                totalAmountCollected += parseFloat(visit.amount_collected.toString());
-            }
-            totalOrdersCreated += visit.orders_created || 0;
-            if (visit.purpose) {
-                purposeCount[visit.purpose] = (purposeCount[visit.purpose] || 0) + 1;
-            }
-            if (visit.status) {
-                statusCount[visit.status] = (statusCount[visit.status] || 0) + 1;
-            }
-            const salesperson = visit.visits_salesperson?.name || 'Unknown';
-            salespersonVisits[salesperson] =
-                (salespersonVisits[salesperson] || 0) + 1;
-            const excelRow = worksheet.addRow(row);
-            if (index % 2 === 0) {
-                excelRow.fill = {
-                    type: 'pattern',
-                    pattern: 'solid',
-                    fgColor: { argb: 'FFF2F2F2' },
-                };
-            }
-            excelRow.eachCell((cell) => {
-                cell.border = {
-                    top: { style: 'thin' },
-                    left: { style: 'thin' },
-                    bottom: { style: 'thin' },
-                    right: { style: 'thin' },
-                };
+        const customerIds = Array.from(new Set(data
+            .map((visit) => visit.customer_id)
+            .filter((id) => id !== null && id !== undefined)));
+        const allInvoices = [];
+        const CHUNK_SIZE = 500;
+        for (let i = 0; i < customerIds.length; i += CHUNK_SIZE) {
+            const chunk = customerIds.slice(i, i + CHUNK_SIZE);
+            const chunkInvoices = await prisma_client_1.default.invoices.findMany({
+                where: {
+                    customer_id: { in: chunk },
+                    is_active: 'Y',
+                },
+                select: {
+                    id: true,
+                    customer_id: true,
+                    salesperson_id: true,
+                    invoice_date: true,
+                    createdate: true,
+                    total_quantity: true,
+                    item_count: true,
+                    invoice_items: {
+                        select: {
+                            product_id: true,
+                            product_name: true,
+                            quantity: true,
+                            base_quantity: true,
+                            conversion_factor: true,
+                        },
+                    },
+                },
             });
-            const statusCell = excelRow.getCell('status');
-            switch (visit.status?.toLowerCase()) {
-                case 'completed':
-                    statusCell.font = { color: { argb: 'FF008000' }, bold: true };
-                    break;
-                case 'cancelled':
-                    statusCell.font = { color: { argb: 'FFFF0000' }, bold: true };
-                    break;
-                case 'planned':
-                    statusCell.font = { color: { argb: 'FF0000FF' }, bold: true };
-                    break;
-                case 'in-progress':
-                    statusCell.font = { color: { argb: 'FFFF8C00' }, bold: true };
-                    break;
-                case 'missed':
-                    statusCell.font = { color: { argb: 'FFFF0000' }, bold: true };
-                    break;
+            allInvoices.push(...chunkInvoices);
+        }
+        const invoicesByCustomer = new Map();
+        for (const inv of allInvoices) {
+            if (!invoicesByCustomer.has(inv.customer_id)) {
+                invoicesByCustomer.set(inv.customer_id, []);
             }
-            if (visit.amount_collected &&
-                parseFloat(visit.amount_collected.toString()) > 1000) {
-                excelRow.getCell('amount_collected').font = {
-                    color: { argb: 'FF008000' },
-                    bold: true,
-                };
+            invoicesByCustomer.get(inv.customer_id).push(inv);
+        }
+        const ExcelJS = await Promise.resolve().then(() => __importStar(require('exceljs')));
+        const WorkbookClass = ExcelJS.Workbook ||
+            ExcelJS.default?.Workbook ||
+            ExcelJS;
+        const workbook = new WorkbookClass();
+        workbook.creator = 'DCC-SFA System';
+        workbook.created = new Date();
+        const worksheet = workbook.addWorksheet('Visit Report');
+        const dateStyle = { numFmt: 'd-mmm-yy' };
+        const dateTimeStyle = { numFmt: 'dd-mmm-yy hh:mm' };
+        worksheet.columns = [
+            { header: 'Visit ID', key: 'visit_id', width: 12 },
+            { header: 'Visit Date', key: 'visit_date', width: 14, style: dateStyle },
+            { header: 'Visited By', key: 'visited_by', width: 24 },
+            { header: 'Role', key: 'role', width: 16 },
+            { header: 'Outlet Code', key: 'outlet_code', width: 15 },
+            { header: 'Outlet Name', key: 'outlet_name', width: 26 },
+            { header: 'Route', key: 'route', width: 16 },
+            {
+                header: 'Sales Invoice Created',
+                key: 'sales_invoice_created',
+                width: 21,
+            },
+            { header: 'Qty Sold', key: 'qty_sold', width: 12 },
+            { header: 'No. of SKUs Sold', key: 'skus_sold', width: 18 },
+            { header: 'Sale /No Sale reason', key: 'sale_reason', width: 22 },
+            {
+                header: 'Check in Time',
+                key: 'check_in_time',
+                width: 18,
+                style: dateTimeStyle,
+            },
+            {
+                header: 'Check out Time',
+                key: 'check_out_time',
+                width: 18,
+                style: dateTimeStyle,
+            },
+            { header: 'Latitude', key: 'latitude', width: 14 },
+            { header: 'Longitude', key: 'longitude', width: 14 },
+        ];
+        const headerRow = worksheet.getRow(1);
+        headerRow.font = { bold: true };
+        headerRow.alignment = { vertical: 'middle' };
+        for (const visit of data) {
+            const visitCreatedMs = visit.createdate
+                ? new Date(visit.createdate).getTime()
+                : 0;
+            const visitUpdatedMs = visit.updatedate
+                ? new Date(visit.updatedate).getTime()
+                : 0;
+            const customerInvoices = (invoicesByCustomer.get(visit.customer_id) || []).filter((inv) => {
+                if (inv.salesperson_id &&
+                    inv.salesperson_id !== visit.sales_person_id) {
+                    return false;
+                }
+                const invCreatedMs = inv.createdate
+                    ? new Date(inv.createdate).getTime()
+                    : 0;
+                const invDateMs = inv.invoice_date
+                    ? new Date(inv.invoice_date).getTime()
+                    : 0;
+                const matchCreated = invCreatedMs > 0 &&
+                    ((visitCreatedMs > 0 &&
+                        Math.abs(invCreatedMs - visitCreatedMs) <= 300000) ||
+                        (visitUpdatedMs > 0 &&
+                            Math.abs(invCreatedMs - visitUpdatedMs) <= 300000));
+                const matchInvDate = invDateMs > 0 &&
+                    ((visitCreatedMs > 0 &&
+                        Math.abs(invDateMs - visitCreatedMs) <= 300000) ||
+                        (visitUpdatedMs > 0 &&
+                            Math.abs(invDateMs - visitUpdatedMs) <= 300000));
+                return matchCreated || matchInvDate;
+            });
+            const salesInvoiceCreated = customerInvoices.length;
+            let qtySold = 0;
+            const skuSet = new Set();
+            let fallbackItemCount = 0;
+            for (const inv of customerInvoices) {
+                const items = inv.invoice_items || [];
+                if (items.length > 0) {
+                    for (const item of items) {
+                        const qty = Number(item.quantity) || 0;
+                        const baseQty = Number(item.base_quantity) || 0;
+                        const conv = Number(item.conversion_factor) || 1;
+                        const itemQty = qty + (conv > 0 && baseQty > 0 ? baseQty / conv : 0);
+                        qtySold += itemQty;
+                        if (item.product_id) {
+                            skuSet.add(item.product_id);
+                        }
+                        else if (item.product_name) {
+                            skuSet.add(item.product_name);
+                        }
+                    }
+                }
+                else {
+                    qtySold += Number(inv.total_quantity) || 0;
+                    fallbackItemCount += Number(inv.item_count) || 0;
+                }
             }
-            if (visit.orders_created && visit.orders_created > 0) {
-                excelRow.getCell('orders_created').font = {
-                    color: { argb: 'FF0000FF' },
-                    bold: true,
-                };
-            }
-            if (visit.visit_date &&
-                new Date(visit.visit_date) < new Date() &&
-                visit.status === 'planned') {
-                excelRow.getCell('visit_date').font = {
-                    color: { argb: 'FFFF0000' },
-                    bold: true,
-                };
-            }
-        });
+            const roundedQtySold = Math.round(qtySold * 100) / 100;
+            const skusSold = skuSet.size > 0 ? skuSet.size : fallbackItemCount;
+            const rawReason = visit.visit_notes?.trim() ||
+                visit.customer_feedback?.trim() ||
+                visit.route_exceptions?.[0]?.exception_reason?.trim() ||
+                visit.route_exceptions?.[0]?.remarks?.trim() ||
+                (visit.purpose && visit.purpose.toLowerCase() !== 'sales'
+                    ? visit.purpose.trim()
+                    : '');
+            const saleReason = salesInvoiceCreated > 0 ? 'Effective Sales' : rawReason || 'No Sale';
+            const routeName = visit.visit_customers?.customer_routes?.name ||
+                visit.visit_routes?.name ||
+                visit.visit_customers?.customer_routes?.code ||
+                visit.visit_routes?.code ||
+                '';
+            const visitDateVal = visit.visit_date
+                ? new Date(visit.visit_date)
+                : visit.createdate
+                    ? new Date(visit.createdate)
+                    : '';
+            const checkInVal = visit.check_in_time
+                ? new Date(visit.check_in_time)
+                : visit.start_time
+                    ? new Date(visit.start_time)
+                    : '';
+            const checkOutVal = visit.check_out_time
+                ? new Date(visit.check_out_time)
+                : visit.end_time
+                    ? new Date(visit.end_time)
+                    : '';
+            const latitudeVal = visit.start_latitude !== null && visit.start_latitude !== undefined
+                ? Number(visit.start_latitude)
+                : visit.end_latitude !== null && visit.end_latitude !== undefined
+                    ? Number(visit.end_latitude)
+                    : '';
+            const longitudeVal = visit.start_longitude !== null && visit.start_longitude !== undefined
+                ? Number(visit.start_longitude)
+                : visit.end_longitude !== null && visit.end_longitude !== undefined
+                    ? Number(visit.end_longitude)
+                    : '';
+            worksheet.addRow({
+                visit_id: visit.id,
+                visit_date: visitDateVal,
+                visited_by: visit.visits_salesperson?.name || '',
+                role: visit.visits_salesperson?.user_role?.name || '',
+                outlet_code: visit.visit_customers?.code || '',
+                outlet_name: visit.visit_customers?.name || '',
+                route: routeName,
+                sales_invoice_created: salesInvoiceCreated,
+                qty_sold: roundedQtySold,
+                skus_sold: skusSold,
+                sale_reason: saleReason,
+                check_in_time: checkInVal,
+                check_out_time: checkOutVal,
+                latitude: latitudeVal,
+                longitude: longitudeVal,
+            });
+        }
         if (data.length > 0) {
             worksheet.autoFilter = {
                 from: 'A1',
-                to: `${String.fromCharCode(64 + exportColumns.length)}${data.length + 1}`,
+                to: `O${data.length + 1}`,
             };
         }
         worksheet.views = [{ state: 'frozen', ySplit: 1 }];
-        const summarySheet = workbook.addWorksheet('Summary');
-        summarySheet.columns = [
-            { header: 'Metric', key: 'metric', width: 35 },
-            { header: 'Value', key: 'value', width: 20 },
-        ];
-        const summaryHeaderRow = summarySheet.getRow(1);
-        summaryHeaderRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-        summaryHeaderRow.fill = {
-            type: 'pattern',
-            pattern: 'solid',
-            fgColor: { argb: 'FF4472C4' },
-        };
-        summarySheet.addRow({ metric: 'Total Visits', value: totalVisits });
-        summarySheet.addRow({ metric: 'Completed Visits', value: completedVisits });
-        summarySheet.addRow({ metric: 'Planned Visits', value: plannedVisits });
-        summarySheet.addRow({ metric: 'Cancelled Visits', value: cancelledVisits });
-        summarySheet.addRow({
-            metric: 'Completion Rate',
-            value: totalVisits > 0
-                ? `${((completedVisits / totalVisits) * 100).toFixed(2)}%`
-                : '0%',
-        });
-        summarySheet.addRow({ metric: '', value: '' });
-        summarySheet.addRow({
-            metric: 'Total Amount Collected',
-            value: totalAmountCollected.toFixed(2),
-        });
-        summarySheet.addRow({
-            metric: 'Total Orders Created',
-            value: totalOrdersCreated,
-        });
-        summarySheet.addRow({
-            metric: 'Average Orders Per Visit',
-            value: totalVisits > 0 ? (totalOrdersCreated / totalVisits).toFixed(2) : '0',
-        });
-        summarySheet.addRow({
-            metric: 'Average Collection Per Visit',
-            value: totalVisits > 0 ? (totalAmountCollected / totalVisits).toFixed(2) : '0',
-        });
-        summarySheet.addRow({ metric: '', value: '' });
-        summarySheet.addRow({ metric: 'Status Breakdown', value: '' });
-        Object.keys(statusCount).forEach(status => {
-            summarySheet.addRow({
-                metric: `  ${status.charAt(0).toUpperCase() + status.slice(1)}`,
-                value: statusCount[status],
-            });
-        });
-        summarySheet.addRow({ metric: '', value: '' });
-        summarySheet.addRow({ metric: 'Purpose Breakdown', value: '' });
-        Object.keys(purposeCount).forEach(purpose => {
-            summarySheet.addRow({
-                metric: `  ${purpose.charAt(0).toUpperCase() + purpose.slice(1)}`,
-                value: purposeCount[purpose],
-            });
-        });
-        summarySheet.addRow({ metric: '', value: '' });
-        summarySheet.addRow({ metric: 'Visits by Salesperson', value: '' });
-        Object.keys(salespersonVisits)
-            .sort((a, b) => salespersonVisits[b] - salespersonVisits[a])
-            .forEach(salesperson => {
-            summarySheet.addRow({
-                metric: `  ${salesperson}`,
-                value: salespersonVisits[salesperson],
-            });
-        });
         const buffer = await workbook.xlsx.writeBuffer();
         return Buffer.from(buffer);
     }

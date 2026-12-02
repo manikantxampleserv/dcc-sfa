@@ -39,6 +39,16 @@ router.get(
 );
 
 router.get(
+  '/reports/visits/export',
+  authenticateToken,
+  requirePermission([
+    { module: 'visit', action: 'read' },
+    { module: 'report', action: 'read' },
+  ]),
+  visitsController.exportVisits
+);
+
+router.get(
   '/reports/visits/:id',
   authenticateToken,
   requirePermission([{ module: 'visit', action: 'read' }]),
