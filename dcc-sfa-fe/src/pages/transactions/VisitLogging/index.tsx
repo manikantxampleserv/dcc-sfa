@@ -6,7 +6,16 @@ import {
   Upload,
   Visibility,
 } from '@mui/icons-material';
-import { Alert, Avatar, Box, Chip, MenuItem, Typography } from '@mui/material';
+import {
+  Alert,
+  Avatar,
+  Box,
+  Checkbox,
+  Chip,
+  FormControlLabel,
+  MenuItem,
+  Typography,
+} from '@mui/material';
 import { useExportToExcel } from 'hooks/useImportExport';
 import { usePermission } from 'hooks/usePermission';
 import { useUsers } from 'hooks/useUsers';
@@ -38,6 +47,7 @@ const VisitLogging: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [salespersonFilter, setSalespersonFilter] = useState('all');
   const [selectedVisit, setSelectedVisit] = useState<Visit | null>(null);
+  const [showZeroVisits, setShowZeroVisits] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [page, setPage] = useState(1);
@@ -53,12 +63,7 @@ const VisitLogging: React.FC = () => {
       search,
       page,
       limit,
-      isActive:
-        statusFilter === 'all'
-          ? undefined
-          : statusFilter === 'active'
-            ? 'Y'
-            : 'N',
+      status: statusFilter === 'all' ? undefined : statusFilter,
       sales_person_id:
         salespersonFilter === 'all' ? undefined : Number(salespersonFilter),
     },
@@ -141,23 +146,67 @@ const VisitLogging: React.FC = () => {
   }, [exportToExcelMutation, search, statusFilter, salespersonFilter]);
 
   const getStatusColor = (status: string) => {
+    const normalized = (status || '').toLowerCase();
     const colors = {
       planned: 'bg-blue-100 text-blue-800',
+      started: 'bg-amber-100 text-amber-800',
       in_progress: 'bg-yellow-100 text-yellow-800',
       completed: 'bg-green-100 text-green-800',
       cancelled: 'bg-red-100 text-red-800',
     };
-    return colors[status as keyof typeof colors] || 'bg-gray-100 text-gray-800';
+    return (
+      colors[normalized as keyof typeof colors] || 'bg-gray-100 text-gray-800'
+    );
   };
 
   const getStatusLabel = (status: string) => {
+    const normalized = (status || '').toLowerCase();
     const labels = {
       planned: 'Planned',
+      started: 'Started',
       in_progress: 'In Progress',
       completed: 'Completed',
       cancelled: 'Cancelled',
     };
-    return labels[status as keyof typeof labels] || status;
+    return labels[normalized as keyof typeof labels] || status;
+  };
+
+  const formatVisitDuration = (row: Visit): string => {
+    const hasEndTime = Boolean(row.check_out_time || row.end_time);
+    let totalMinutes: number | null =
+      hasEndTime && row.duration != null && row.duration >= 0
+        ? row.duration
+        : null;
+
+    if (totalMinutes === null) {
+      const startStr = row.check_in_time || row.start_time;
+      const endStr = row.check_out_time || row.end_time;
+      if (startStr) {
+        const start = new Date(startStr);
+        const end = endStr ? new Date(endStr) : new Date();
+        if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
+          const diffMs = end.getTime() - start.getTime();
+          if (diffMs >= 0) {
+            totalMinutes = Math.round(diffMs / 60000);
+          }
+        }
+      }
+    }
+
+    if (totalMinutes === null) return '—';
+    if (totalMinutes < 1) return '< 1 min';
+    if (totalMinutes < 60) return `${totalMinutes} min`;
+
+    const hours = Math.floor(totalMinutes / 60);
+    const mins = totalMinutes % 60;
+    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  };
+
+  const formatTimeOnly = (dateStr?: string | null): string => {
+    if (!dateStr) return '—';
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return '—';
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
 
   const visitColumns: TableColumn<Visit>[] = [
@@ -165,7 +214,10 @@ const VisitLogging: React.FC = () => {
       id: 'customer',
       label: 'Customer & Purpose',
       render: (_value, row) => (
-        <Box className="!flex !gap-2 !items-center">
+        <Box
+          onClick={() => handleViewVisit(row)}
+          className="!flex !gap-2 !items-center cursor-pointer"
+        >
           <Avatar
             alt={row.customer?.name || 'Customer'}
             className="!rounded !bg-primary-100 !text-primary-600"
@@ -179,12 +231,14 @@ const VisitLogging: React.FC = () => {
             >
               {row.customer?.name || 'Unknown Customer'}
             </Typography>
-            <Typography
-              variant="caption"
-              className="!text-gray-500 !capitalize !text-xs !block !mt-0.5"
-            >
-              {row.purpose || 'No purpose specified'}
-            </Typography>
+            {row.customer?.code && (
+              <Typography
+                variant="caption"
+                className="!text-gray-500 !text-xs !block !mt-0.5"
+              >
+                {row.customer.code}
+              </Typography>
+            )}
           </Box>
         </Box>
       ),
@@ -228,26 +282,47 @@ const VisitLogging: React.FC = () => {
     {
       id: 'visit_details',
       label: 'Visit Details',
-      render: (_value, row) => (
-        <Box>
-          {row.visit_date && (
-            <Box className="flex items-center gap-1 mb-1">
-              <Calendar className="w-3 h-3 text-gray-400" />
-              <Typography variant="caption" className="!text-gray-600">
-                {formatDate(row.visit_date)}
+      render: (_value, row) => {
+        const visitDateTime =
+          row.check_in_time || row.start_time || row.visit_date;
+
+        return (
+          <Box>
+            {visitDateTime && (
+              <Box className="flex items-center gap-1">
+                <Calendar className="w-3 h-3 text-gray-400" />
+                <Typography variant="caption" className="!text-gray-600">
+                  {formatDateTime(visitDateTime)}
+                </Typography>
+              </Box>
+            )}
+          </Box>
+        );
+      },
+    },
+    {
+      id: 'time_used',
+      label: 'Time Used',
+      render: (_value, row) => {
+        const startTime = formatTimeOnly(row.check_in_time || row.start_time);
+        const endTime = formatTimeOnly(row.check_out_time || row.end_time);
+        const duration = formatVisitDuration(row);
+
+        const hasEndTime = Boolean(row.check_out_time || row.end_time);
+
+        return (
+          <Box>
+            <Typography variant="caption" className="!text-gray-700 !block">
+              {hasEndTime ? `${startTime}-${endTime}` : `${startTime} - —`}
+            </Typography>
+            {hasEndTime && (
+              <Typography variant="caption" className="!text-gray-500 !block">
+                ({duration})
               </Typography>
-            </Box>
-          )}
-          {row.visit_time && (
-            <Box className="flex items-center gap-1">
-              <Clock className="w-3 h-3 text-gray-400" />
-              <Typography variant="caption" className="!text-gray-600">
-                {row.visit_time}
-              </Typography>
-            </Box>
-          )}
-        </Box>
-      ),
+            )}
+          </Box>
+        );
+      },
     },
     {
       id: 'status',
@@ -333,6 +408,13 @@ const VisitLogging: React.FC = () => {
 
   const salespeople = users;
 
+  const filteredVisits = showZeroVisits
+    ? visits
+    : visits.filter(
+        v =>
+          (v.invoices_created ?? 0) > 0 || Number(v.amount_collected ?? 0) > 0
+      );
+
   return (
     <>
       <Box className="!mb-3 !flex !justify-between !items-center">
@@ -383,7 +465,7 @@ const VisitLogging: React.FC = () => {
       )}
 
       <Table
-        data={visits}
+        data={filteredVisits}
         columns={visitColumns}
         actions={
           isRead || isCreate ? (
@@ -402,13 +484,19 @@ const VisitLogging: React.FC = () => {
                     />
                     <Select
                       value={statusFilter}
-                      onChange={e => setStatusFilter(e.target.value)}
+                      onChange={e => {
+                        setStatusFilter(e.target.value);
+                        setPage(1);
+                      }}
                       size="small"
                       disableClearable
                     >
                       <MenuItem value="all">All Status</MenuItem>
-                      <MenuItem value="active">Active</MenuItem>
-                      <MenuItem value="inactive">Inactive</MenuItem>
+                      <MenuItem value="started">Started</MenuItem>
+                      <MenuItem value="in_progress">In Progress</MenuItem>
+                      <MenuItem value="completed">Completed</MenuItem>
+                      <MenuItem value="planned">Planned</MenuItem>
+                      <MenuItem value="cancelled">Cancelled</MenuItem>
                     </Select>
 
                     <Select
@@ -428,6 +516,28 @@ const VisitLogging: React.FC = () => {
                         </MenuItem>
                       ))}
                     </Select>
+
+                    <Box className="flex items-center border border-gray-300 rounded bg-white px-2.5 h-[40px] hover:border-gray-400 transition-colors">
+                      <FormControlLabel
+                        control={
+                          <Checkbox
+                            size="small"
+                            checked={showZeroVisits}
+                            onChange={e => setShowZeroVisits(e.target.checked)}
+                            className="!p-1"
+                          />
+                        }
+                        label={
+                          <Typography
+                            variant="body2"
+                            className="!text-gray-700 !text-sm !select-none"
+                          >
+                            Show Zero Visits
+                          </Typography>
+                        }
+                        className="!m-0"
+                      />
+                    </Box>
                   </>
                 )}
               </div>

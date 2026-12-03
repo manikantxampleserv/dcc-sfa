@@ -39,6 +39,74 @@ interface VisitAttachment {
   description?: string | null;
 }
 
+interface VisitPayment {
+  id: number;
+  payment_number: string;
+  payment_date?: string | null;
+  method?: string | null;
+  reference_number?: string | null;
+  total_amount: string | number;
+  slip_number?: string | null;
+  notes?: string | null;
+}
+
+interface CompetitorActivity {
+  id: number;
+  brand_name: string;
+  product_name?: string | null;
+  observed_price?: string | number | null;
+  promotion_details?: string | null;
+  visibility_score?: number | null;
+  image_url?: string | null;
+  remarks?: string | null;
+}
+
+interface ProductFacing {
+  id: number;
+  product_id: number;
+  facing_count: number;
+  shelf_level?: string | null;
+  image_url?: string | null;
+  remarks?: string | null;
+  product_facing_products?: {
+    id: number;
+    name: string;
+    code?: string | null;
+  } | null;
+}
+
+interface RouteException {
+  id: number;
+  exception_type: string;
+  exception_reason?: string | null;
+  exception_time?: string | null;
+  latitude?: string | number | null;
+  longitude?: string | number | null;
+  remarks?: string | null;
+}
+
+interface SurveyResponse {
+  id: number;
+  parent_id: number;
+  submitted_at?: string | null;
+  photo_url?: string | null;
+  location?: string | null;
+  surveys?: {
+    id: number;
+    title: string;
+    category?: string | null;
+  } | null;
+  survey_responses_submitted_by_users?: {
+    id: number;
+    name: string;
+  } | null;
+  survey_answer_responses?: Array<{
+    id: number;
+    question_id?: number;
+    answer_text?: string | null;
+  }>;
+}
+
 interface Visit {
   invoices_created: number;
   id: number;
@@ -103,6 +171,11 @@ interface Visit {
   } | null;
   orders?: VisitOrder[] | null;
   visit_attachments?: VisitAttachment[] | null;
+  payments?: VisitPayment[] | null;
+  competitor_activity?: CompetitorActivity[] | null;
+  product_facing?: ProductFacing[] | null;
+  route_exceptions?: RouteException[] | null;
+  survey_responses?: SurveyResponse[] | null;
 }
 
 interface ManageVisitPayload {

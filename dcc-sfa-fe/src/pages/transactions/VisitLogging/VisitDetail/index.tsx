@@ -24,7 +24,7 @@ import {
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Button from 'shared/Button';
-import { formatDate } from 'utils/dateUtils';
+import { formatDate, formatDateTime } from 'utils/dateUtils';
 
 const VisitDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -38,6 +38,50 @@ const VisitDetail: React.FC = () => {
     isFetching,
   } = useVisit(Number(id));
   const visit = visitResponse?.data;
+
+  const [startAddress, setStartAddress] = useState<string | null>(null);
+  const [endAddress, setEndAddress] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const fetchAddress = async (
+      lat?: number | string | null,
+      lng?: number | string | null,
+      setter?: (val: string | null) => void
+    ) => {
+      if (!lat || !lng || !setter) return;
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+            String(lat)
+          )}&lon=${encodeURIComponent(String(lng))}`
+        );
+        if (!res.ok) return;
+        const json = await res.json();
+        if (!cancelled && json?.display_name) {
+          setter(json.display_name);
+        }
+      } catch {
+        // Ignore reverse geocoding network errors
+      }
+    };
+
+    if (visit?.start_latitude && visit?.start_longitude) {
+      fetchAddress(visit.start_latitude, visit.start_longitude, setStartAddress);
+    }
+    if (visit?.end_latitude && visit?.end_longitude) {
+      fetchAddress(visit.end_latitude, visit.end_longitude, setEndAddress);
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    visit?.start_latitude,
+    visit?.start_longitude,
+    visit?.end_latitude,
+    visit?.end_longitude,
+  ]);
 
   const [selectedImageIndex, setSelectedImageIndex] = useState<number | null>(
     null
@@ -378,23 +422,28 @@ const VisitDetail: React.FC = () => {
     title,
     children,
     icon: Icon,
+    action,
   }: {
     title: string;
     children: React.ReactNode;
     icon?: React.ElementType;
+    action?: React.ReactNode;
   }) => (
     <div className="!bg-white !rounded-lg !shadow !border !border-gray-200 !p-6 !relative !overflow-hidden">
       <div className="!absolute !top-0 !right-0 !w-16 !h-16 !bg-gradient-to-br !from-blue-50 !to-purple-50 !rounded-full !-translate-y-8 !translate-x-8"></div>
       <div className="!relative !z-10">
-        <div className="!flex !items-center !gap-2 !mb-4">
-          {Icon && (
-            <div className="!p-1.5 !w-10 !h-10 flex items-center justify-center !bg-primary-100 !rounded-md">
-              <Icon className="!text-primary-500" />
-            </div>
-          )}
-          <Typography variant="h6" className="!font-bold !text-gray-900">
-            {title}
-          </Typography>
+        <div className="!flex !items-center !justify-between !gap-2 !mb-4">
+          <div className="!flex !items-center !gap-2">
+            {Icon && (
+              <div className="!p-1.5 !w-10 !h-10 flex items-center justify-center !bg-primary-100 !rounded-md">
+                <Icon className="!text-primary-500" />
+              </div>
+            )}
+            <Typography variant="h6" className="!font-bold !text-gray-900">
+              {title}
+            </Typography>
+          </div>
+          {action}
         </div>
         {children}
       </div>
@@ -522,12 +571,23 @@ const VisitDetail: React.FC = () => {
                         Visit Date
                       </Typography>
                       <Typography variant="caption" className="!text-gray-500">
-                        {formatDate(
-                          typeof visit.visit_date === 'string'
-                            ? visit.visit_date
-                            : String(visit.visit_date || '')
+                        {formatDateTime(
+                          typeof (
+                            visit.check_in_time ||
+                            visit.start_time ||
+                            visit.visit_date
+                          ) === 'string'
+                            ? visit.check_in_time ||
+                                visit.start_time ||
+                                visit.visit_date ||
+                                ''
+                            : String(
+                                visit.check_in_time ||
+                                  visit.start_time ||
+                                  visit.visit_date ||
+                                  ''
+                              )
                         )}
-                        {visit.visit_time && ` at ${visit.visit_time}`}
                       </Typography>
                     </div>
                   </div>
@@ -546,7 +606,7 @@ const VisitDetail: React.FC = () => {
                         Check-in Time
                       </Typography>
                       <Typography variant="caption" className="!text-gray-500">
-                        {formatDate(
+                        {formatDateTime(
                           typeof visit.check_in_time === 'string'
                             ? visit.check_in_time
                             : String(visit.check_in_time || '')
@@ -569,7 +629,7 @@ const VisitDetail: React.FC = () => {
                         Check-out Time
                       </Typography>
                       <Typography variant="caption" className="!text-gray-500">
-                        {formatDate(
+                        {formatDateTime(
                           typeof visit.check_out_time === 'string'
                             ? visit.check_out_time
                             : String(visit.check_out_time || '')
@@ -618,12 +678,32 @@ const VisitDetail: React.FC = () => {
               <div className="!space-y-4">
                 {(visit.start_latitude || visit.start_longitude) && (
                   <div className="!p-3 !bg-gray-50 !rounded-md !border !border-gray-200">
-                    <Typography
-                      variant="body2"
-                      className="!font-semibold !text-gray-900 !mb-2"
-                    >
-                      Start Location
-                    </Typography>
+                    <div className="!flex !items-center !justify-between !mb-2">
+                      <Typography
+                        variant="body2"
+                        className="!font-semibold !text-gray-900"
+                      >
+                        Start Location
+                      </Typography>
+                      {visit.start_latitude && visit.start_longitude && (
+                        <a
+                          href={`https://www.google.com/maps?q=${visit.start_latitude},${visit.start_longitude}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="!text-xs !text-primary-600 hover:underline"
+                        >
+                          View on Map
+                        </a>
+                      )}
+                    </div>
+                    {startAddress && (
+                      <Typography
+                        variant="caption"
+                        className="!text-gray-700 !block !mb-1"
+                      >
+                        {startAddress}
+                      </Typography>
+                    )}
                     {visit.start_latitude && (
                       <Typography
                         variant="caption"
@@ -645,12 +725,32 @@ const VisitDetail: React.FC = () => {
 
                 {(visit.end_latitude || visit.end_longitude) && (
                   <div className="!p-3 !bg-gray-50 !rounded-md !border !border-gray-200">
-                    <Typography
-                      variant="body2"
-                      className="!font-semibold !text-gray-900 !mb-2"
-                    >
-                      End Location
-                    </Typography>
+                    <div className="!flex !items-center !justify-between !mb-2">
+                      <Typography
+                        variant="body2"
+                        className="!font-semibold !text-gray-900"
+                      >
+                        End Location
+                      </Typography>
+                      {visit.end_latitude && visit.end_longitude && (
+                        <a
+                          href={`https://www.google.com/maps?q=${visit.end_latitude},${visit.end_longitude}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="!text-xs !text-primary-600 hover:underline"
+                        >
+                          View on Map
+                        </a>
+                      )}
+                    </div>
+                    {endAddress && (
+                      <Typography
+                        variant="caption"
+                        className="!text-gray-700 !block !mb-1"
+                      >
+                        {endAddress}
+                      </Typography>
+                    )}
                     {visit.end_latitude && (
                       <Typography
                         variant="caption"
@@ -794,12 +894,10 @@ const VisitDetail: React.FC = () => {
                     className="!font-semibold !text-gray-900"
                   >
                     {visit.route.name}
+                    {visit.route.code &&
+                      visit.route.code !== visit.route.name &&
+                      ` (${visit.route.code})`}
                   </Typography>
-                  {visit.route.code && (
-                    <Typography variant="caption" className="!text-gray-500">
-                      Code: {visit.route.code}
-                    </Typography>
-                  )}
                 </div>
               )}
 
@@ -825,25 +923,25 @@ const VisitDetail: React.FC = () => {
                 </div>
               )}
 
-              {visit.invoices_created !== null &&
-                visit.invoices_created !== undefined && (
-                  <div className="!space-y-0.5">
-                    <Typography
-                      variant="caption"
-                      className="!text-gray-500 !text-xs !uppercase !tracking-wide"
-                    >
-                      Orders Created
-                    </Typography>
-                    <Typography
-                      variant="body2"
-                      className="!font-semibold !text-gray-900"
-                    >
-                      {visit.invoices_created}
-                    </Typography>
-                  </div>
-                )}
+              {visit.invoices_created != null && visit.invoices_created > 0 && (
+                <div className="!space-y-0.5">
+                  <Typography
+                    variant="caption"
+                    className="!text-gray-500 !text-xs !uppercase !tracking-wide"
+                  >
+                    Invoice Created
+                  </Typography>
+                  <Typography
+                    variant="body2"
+                    className="!font-semibold !text-gray-900"
+                  >
+                    {visit.invoices_created}
+                  </Typography>
+                </div>
+              )}
 
-              {visit.amount_collected && (
+              {visit.amount_collected != null &&
+                Number(visit.amount_collected) > 0 && (
                 <div className="!space-y-0.5">
                   <Typography
                     variant="caption"
@@ -920,6 +1018,227 @@ const VisitDetail: React.FC = () => {
                         : String(visit.updatedate || '')
                     )}
                   </Typography>
+                </div>
+              )}
+
+              {(visit.visit_attachments?.length ?? 0) > 0 && (
+                <div className="!space-y-2 md:!col-span-2 !pt-2 !border-t !border-gray-100">
+                  <div className="!flex !items-center !justify-between">
+                    <Typography
+                      variant="caption"
+                      className="!text-gray-500 !text-xs !uppercase !tracking-wide"
+                    >
+                      Visit Attachments ({visit.visit_attachments?.length})
+                    </Typography>
+                  </div>
+                  <div className="!grid !grid-cols-2 sm:!grid-cols-4 !gap-2">
+                    {visit.visit_attachments?.slice(0, 4).map((att, index) => (
+                      <div
+                        key={att.id}
+                        onClick={() => handleOpenImage(index)}
+                        className="!p-2 !bg-gray-50 !rounded !border !border-gray-200 !cursor-pointer hover:!border-primary-300 !flex !items-center !gap-2"
+                      >
+                        <img
+                          src={att.file_url || ''}
+                          alt={att.file_name || att.file_type}
+                          className="!w-9 !h-9 !rounded !object-cover !shrink-0"
+                        />
+                        <Typography
+                          variant="caption"
+                          className="!text-gray-700 !font-medium !truncate"
+                        >
+                          {getAttachmentLabel(att.file_type)}
+                        </Typography>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {(visit.payments?.length ?? 0) > 0 && (
+                <div className="!space-y-2 !p-3 !bg-gray-50 !rounded-md !border !border-gray-200">
+                  <div className="!flex !items-center !justify-between">
+                    <Typography
+                      variant="caption"
+                      className="!text-gray-500 !text-xs !uppercase !tracking-wide !font-semibold"
+                    >
+                      Payments ({visit.payments?.length})
+                    </Typography>
+                    <Button
+                      variant="text"
+                      size="small"
+                      onClick={() => navigate('/transactions/payments')}
+                      className="!capitalize !text-xs !min-w-0 !py-0"
+                    >
+                      See More
+                    </Button>
+                  </div>
+                  <div className="!space-y-1.5">
+                    {visit.payments?.slice(0, 4).map(payment => (
+                      <div
+                        key={payment.id}
+                        className="!flex !justify-between !items-center !text-xs !bg-white !p-2 !rounded !border !border-gray-100"
+                      >
+                        <span className="!font-medium !text-gray-800 !truncate">
+                          {payment.payment_number}
+                          {payment.method ? ` (${payment.method})` : ''}
+                        </span>
+                        <span className="!font-semibold !text-primary-600 !shrink-0 !ml-2">
+                          {formatCurrency(Number(payment.total_amount || 0))}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {(visit.competitor_activity?.length ?? 0) > 0 && (
+                <div className="!space-y-2 !p-3 !bg-gray-50 !rounded-md !border !border-gray-200">
+                  <div className="!flex !items-center !justify-between">
+                    <Typography
+                      variant="caption"
+                      className="!text-gray-500 !text-xs !uppercase !tracking-wide !font-semibold"
+                    >
+                      Competitor Activity ({visit.competitor_activity?.length})
+                    </Typography>
+                    <Button
+                      variant="text"
+                      size="small"
+                      onClick={() => navigate('/transactions/competitor')}
+                      className="!capitalize !text-xs !min-w-0 !py-0"
+                    >
+                      See More
+                    </Button>
+                  </div>
+                  <div className="!space-y-1.5">
+                    {visit.competitor_activity?.slice(0, 4).map(item => (
+                      <div
+                        key={item.id}
+                        className="!flex !justify-between !items-center !text-xs !bg-white !p-2 !rounded !border !border-gray-100"
+                      >
+                        <span className="!font-medium !text-gray-800 !truncate">
+                          {item.brand_name}
+                          {item.product_name ? ` - ${item.product_name}` : ''}
+                        </span>
+                        {item.observed_price != null && (
+                          <span className="!font-semibold !text-primary-600 !shrink-0 !ml-2">
+                            {formatCurrency(Number(item.observed_price))}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {(visit.product_facing?.length ?? 0) > 0 && (
+                <div className="!space-y-2 !p-3 !bg-gray-50 !rounded-md !border !border-gray-200">
+                  <div className="!flex !items-center !justify-between">
+                    <Typography
+                      variant="caption"
+                      className="!text-gray-500 !text-xs !uppercase !tracking-wide !font-semibold"
+                    >
+                      Product Facing ({visit.product_facing?.length})
+                    </Typography>
+                    <Button
+                      variant="text"
+                      size="small"
+                      onClick={() => navigate('/masters/products')}
+                      className="!capitalize !text-xs !min-w-0 !py-0"
+                    >
+                      See More
+                    </Button>
+                  </div>
+                  <div className="!space-y-1.5">
+                    {visit.product_facing?.slice(0, 4).map(item => (
+                      <div
+                        key={item.id}
+                        className="!flex !justify-between !items-center !text-xs !bg-white !p-2 !rounded !border !border-gray-100"
+                      >
+                        <span className="!font-medium !text-gray-800 !truncate">
+                          {item.product_facing_products?.name ||
+                            `Product #${item.product_id}`}
+                        </span>
+                        <span className="!font-semibold !text-gray-700 !shrink-0 !ml-2">
+                          Count: {item.facing_count}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {(visit.route_exceptions?.length ?? 0) > 0 && (
+                <div className="!space-y-2 !p-3 !bg-gray-50 !rounded-md !border !border-gray-200">
+                  <div className="!flex !items-center !justify-between">
+                    <Typography
+                      variant="caption"
+                      className="!text-gray-500 !text-xs !uppercase !tracking-wide !font-semibold"
+                    >
+                      Route Exceptions ({visit.route_exceptions?.length})
+                    </Typography>
+                    <Button
+                      variant="text"
+                      size="small"
+                      onClick={() => navigate('/workflows/exceptions')}
+                      className="!capitalize !text-xs !min-w-0 !py-0"
+                    >
+                      See More
+                    </Button>
+                  </div>
+                  <div className="!space-y-1.5">
+                    {visit.route_exceptions?.slice(0, 4).map(exc => (
+                      <div
+                        key={exc.id}
+                        className="!flex !justify-between !items-center !text-xs !bg-white !p-2 !rounded !border !border-gray-100"
+                      >
+                        <span className="!font-medium !text-amber-800 !capitalize !truncate">
+                          {exc.exception_type}
+                        </span>
+                        <span className="!text-gray-500 !truncate !ml-2">
+                          {exc.exception_reason || '—'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {(visit.survey_responses?.length ?? 0) > 0 && (
+                <div className="!space-y-2 !p-3 !bg-gray-50 !rounded-md !border !border-gray-200">
+                  <div className="!flex !items-center !justify-between">
+                    <Typography
+                      variant="caption"
+                      className="!text-gray-500 !text-xs !uppercase !tracking-wide !font-semibold"
+                    >
+                      Survey Responses ({visit.survey_responses?.length})
+                    </Typography>
+                    <Button
+                      variant="text"
+                      size="small"
+                      onClick={() => navigate('/reports/survey-responses')}
+                      className="!capitalize !text-xs !min-w-0 !py-0"
+                    >
+                      See More
+                    </Button>
+                  </div>
+                  <div className="!space-y-1.5">
+                    {visit.survey_responses?.slice(0, 4).map(resp => (
+                      <div
+                        key={resp.id}
+                        className="!flex !justify-between !items-center !text-xs !bg-white !p-2 !rounded !border !border-gray-100"
+                      >
+                        <span className="!font-medium !text-gray-800 !truncate">
+                          {resp.surveys?.title || `Survey #${resp.parent_id}`}
+                        </span>
+                        <span className="!text-gray-500 !shrink-0 !ml-2">
+                          {resp.submitted_at
+                            ? formatDate(resp.submitted_at)
+                            : '—'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -1153,7 +1472,7 @@ const VisitDetail: React.FC = () => {
           {(visit?.visit_attachments?.length ?? 0) > 0 && (
             <InfoCard title="Visit Attachments" icon={ImageIcon}>
               <div className="!grid !grid-cols-2 sm:!grid-cols-3 md:!grid-cols-4 !gap-4">
-                {visit?.visit_attachments?.map((attachment, index) => (
+                {visit?.visit_attachments?.slice(0, 4).map((attachment, index) => (
                   <div
                     key={attachment.id}
                     className="!group !relative !flex !flex-col !bg-gray-50 !border !border-gray-200 !rounded-lg !overflow-hidden !cursor-pointer !transition-all !duration-300 hover:!shadow-md hover:!border-primary-300"
@@ -1201,7 +1520,20 @@ const VisitDetail: React.FC = () => {
       </div>
 
       {visit.orders && visit.orders.length > 0 && (
-        <InfoCard title="Orders & Payments" icon={CreditCard}>
+        <InfoCard
+          title="Orders & Payments"
+          icon={CreditCard}
+          action={
+            <Button
+              variant="text"
+              size="small"
+              onClick={() => navigate('/transactions/orders')}
+              className="!capitalize"
+            >
+              See More
+            </Button>
+          }
+        >
           {/* Payments Summary Cards */}
           <div className="!grid !grid-cols-1 sm:!grid-cols-2 md:!grid-cols-3 !gap-4 !mb-6">
             <div className="!p-4 !bg-gradient-to-br !from-emerald-50 !to-teal-50 !border !border-emerald-100 !rounded-lg !flex !items-center !gap-3">
@@ -1245,7 +1577,7 @@ const VisitDetail: React.FC = () => {
 
           {/* Orders List */}
           <div className="!space-y-4">
-            {visit.orders?.map(order => {
+            {visit.orders?.slice(0, 4).map(order => {
               const isExpanded = expandedOrderId === order.id;
               return (
                 <div
