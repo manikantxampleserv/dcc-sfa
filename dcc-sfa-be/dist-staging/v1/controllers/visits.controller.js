@@ -2184,7 +2184,17 @@ exports.visitsController = {
                     cooler_inspections: true,
                     visit_attachments: true,
                     competitor_activity: true,
-                    product_facing: true,
+                    product_facing: {
+                        include: {
+                            product_facing_products: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                    code: true,
+                                },
+                            },
+                        },
+                    },
                     route_exceptions: true,
                     visit_tasks_visits: true,
                 },
@@ -2266,7 +2276,26 @@ exports.visitsController = {
             let surveyResponses = [];
             try {
                 surveyResponses = await prisma_client_1.default.survey_responses.findMany({
-                    where: {},
+                    where: {
+                        visit_id: visit.id,
+                        is_active: 'Y',
+                    },
+                    include: {
+                        surveys: {
+                            select: {
+                                id: true,
+                                title: true,
+                                category: true,
+                            },
+                        },
+                        survey_responses_submitted_by_users: {
+                            select: {
+                                id: true,
+                                name: true,
+                            },
+                        },
+                        survey_answer_responses: true,
+                    },
                 });
             }
             catch (e) {
