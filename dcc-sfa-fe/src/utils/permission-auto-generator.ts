@@ -48,6 +48,7 @@ export const BACKEND_MODULES = [
   'survey',
   'promotions',
   'promotion-materials',
+  'promotion-materials-issue',
   'order',
   'delivery',
   'return',
@@ -172,7 +173,7 @@ const MANUAL_PERMISSION_OVERRIDES: Record<string, BackendModule> = {
   'api-tokens': 'token',
   'system-settings': 'setting',
   'email-templates': 'templates',
-  'promotion-materials-issue': 'promotion-materials',
+  'promotion-materials-issue': 'promotion-materials-issue',
   'promotional-materials': 'promotion-materials',
   'promotion-materials-issued': 'report',
 };

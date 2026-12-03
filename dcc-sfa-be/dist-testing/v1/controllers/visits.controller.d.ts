@@ -8,5 +8,12 @@ export declare const visitsController: {
     deleteVisits(req: any, res: any): Promise<any>;
     getCustomerVisitsBySalesperson(req: any, res: any): Promise<any>;
     getCoolerInspectionsForVisitedCustomers(req: any, res: any): Promise<any>;
+    /**
+     * @function exportVisits
+     * @description Export filtered visits to Excel matching the Visit Report template
+     * @param {any} req - Express request
+     * @param {any} res - Express response
+     */
+    exportVisits(req: any, res: any): Promise<void>;
 };
 //# sourceMappingURL=visits.controller.d.ts.map

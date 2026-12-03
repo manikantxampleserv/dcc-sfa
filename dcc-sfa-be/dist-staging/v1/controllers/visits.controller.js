@@ -9,6 +9,8 @@ const prisma_client_1 = __importDefault(require("../../configs/prisma.client"));
 const blackbaze_1 = require("../../utils/blackbaze");
 const inventory_utils_1 = require("../utils/inventory.utils");
 const permissions_config_1 = require("../../configs/permissions.config");
+const dateFilters_1 = require("../../utils/dateFilters");
+const visits_import_export_service_1 = require("../services/implementations/visits.import-export.service");
 function serializeVisit(visit) {
     return {
         id: visit.id,
@@ -1739,7 +1741,7 @@ exports.visitsController = {
     },
     async getAllVisits(req, res) {
         try {
-            const { page, limit, search, sales_person_id, status, isActive, startDate, } = req.query;
+            const { page, limit, search, sales_person_id, status, isActive, startDate, time_filter, start_date, end_date, } = req.query;
             const pageNum = Math.max(1, parseInt(page, 10) || 1);
             const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
             const searchLower = search ? search.toLowerCase().trim() : '';
@@ -1784,7 +1786,23 @@ exports.visitsController = {
                 filters.sales_person_id = salesPersonIdNum;
                 console.log('Filtering by sales_person_id:', salesPersonIdNum);
             }
-            if (startDate) {
+            const timeBasedDateFilter = (0, dateFilters_1.getTimeFilter)(time_filter, start_date, end_date);
+            if (timeBasedDateFilter) {
+                if (!filters.AND)
+                    filters.AND = [];
+                filters.AND.push({
+                    OR: [
+                        { visit_date: timeBasedDateFilter },
+                        {
+                            AND: [
+                                { visit_date: null },
+                                { createdate: timeBasedDateFilter },
+                            ],
+                        },
+                    ],
+                });
+            }
+            else if (startDate) {
                 console.log('Processing startDate:', startDate);
                 const start = new Date(startDate);
                 if (isNaN(start.getTime())) {
@@ -2886,6 +2904,33 @@ exports.visitsController = {
             res.status(500).json({
                 message: error.message,
                 stack: process.env.NODE_ENV === 'development' ? error.stack : undefined,
+            });
+        }
+    },
+    /**
+     * @function exportVisits
+     * @description Export filtered visits to Excel matching the Visit Report template
+     * @param {any} req - Express request
+     * @param {any} res - Express response
+     */
+    async exportVisits(req, res) {
+        try {
+            const exportService = new visits_import_export_service_1.VisitsImportExportService();
+            const buffer = await exportService.exportToExcel({
+                rawFilters: req.query,
+                user: req.user,
+                orderBy: { visit_date: 'desc' },
+            });
+            res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            res.setHeader('Content-Disposition', `attachment; filename=visits_export_${Date.now()}.xlsx`);
+            res.setHeader('Content-Length', buffer.length.toString());
+            res.send(buffer);
+        }
+        catch (error) {
+            console.error('Export Visits Error:', error);
+            res.status(500).json({
+                success: false,
+                message: error.message || 'Failed to export visits',
             });
         }
     },

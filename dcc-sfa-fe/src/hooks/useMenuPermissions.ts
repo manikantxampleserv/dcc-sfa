@@ -116,6 +116,9 @@ export const useMenuPermissions = () => {
   const promotionMaterialsPerms = usePermission(
     'promotion-materials' as BackendModule
   );
+  const promotionMaterialsIssuePerms = usePermission(
+    'promotion-materials-issue' as BackendModule
+  );
 
   const permissions = useMemo(
     () => ({
@@ -190,6 +193,7 @@ export const useMenuPermissions = () => {
       templates: templatesPerms,
       'error-logs': errorLogsPerms,
       'promotion-materials': promotionMaterialsPerms,
+      'promotion-materials-issue': promotionMaterialsIssuePerms,
     }),
     [
       executiveDashboardPerms,
@@ -263,6 +267,7 @@ export const useMenuPermissions = () => {
       templatesPerms,
       errorLogsPerms,
       promotionMaterialsPerms,
+      promotionMaterialsIssuePerms,
     ]
   );
 

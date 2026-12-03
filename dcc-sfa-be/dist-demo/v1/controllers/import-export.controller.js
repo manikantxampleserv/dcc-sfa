@@ -307,6 +307,7 @@ exports.importExportController = {
                         ? parsedFilters
                         : undefined,
                 rawFilters: req.query,
+                user: req.user,
                 limit: limit ? parseInt(limit) : undefined,
                 orderBy: { [sortField]: sortOrder },
             };

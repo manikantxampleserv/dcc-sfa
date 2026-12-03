@@ -3,8 +3,9 @@ import { Chip } from '@mui/material';
 import dayjs from 'dayjs';
 import { AlertCircle, CheckCircle, Clock, FileText } from 'lucide-react';
 import type { Issue } from 'mock/data/issues';
-import { mockIssues } from 'mock/data/issues';
-import React from 'react';
+import { useAuth } from 'context/AuthContext';
+import { useMockDb } from 'context/MockDataContext';
+import React, { useMemo } from 'react';
 import { ActionButton } from 'shared/ActionButton';
 import StatsCard from 'shared/StatsCard';
 import type { TableColumn } from 'shared/Table';
@@ -28,6 +29,33 @@ const statusColors: Record<
 };
 
 const MyIssues: React.FC = () => {
+  const { user } = useAuth();
+  const { issues: allIssues, orders } = useMockDb();
+  const isCustomer = user?.role === 'customer';
+
+  /** Customer order numbers for role isolation */
+  const customerOrderNumbers = useMemo(() => {
+    return new Set(
+      orders
+        .filter(
+          o =>
+            !isCustomer ||
+            o.customer_sap_code === user?.sapCode ||
+            o.customer_name === user?.company ||
+            o.customer_name === user?.name
+        )
+        .map(o => o.order_number)
+    );
+  }, [orders, isCustomer, user]);
+
+  const issues = useMemo(() => {
+    if (!isCustomer) return allIssues;
+    return allIssues.filter(
+      iss =>
+        !iss.order_number ||
+        customerOrderNumbers.has(iss.order_number)
+    );
+  }, [allIssues, isCustomer, customerOrderNumbers]);
   const columns: TableColumn<Issue>[] = [
     {
       id: 'issue_number',
@@ -118,29 +146,29 @@ const MyIssues: React.FC = () => {
         </div>
       </div>
 
-      {/* Stats Cards */}
+      {/** Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatsCard
           title="Total Issues"
-          value={mockIssues.length}
+          value={issues.length}
           icon={<FileText className="w-5 h-5" />}
           color="blue"
         />
         <StatsCard
           title="Open Issues"
-          value={mockIssues.filter(i => i.status === 'open').length}
+          value={issues.filter(i => i.status === 'open').length}
           icon={<AlertCircle className="w-5 h-5" />}
           color="red"
         />
         <StatsCard
           title="In Progress"
-          value={mockIssues.filter(i => i.status === 'in_progress').length}
+          value={issues.filter(i => i.status === 'in_progress').length}
           icon={<Clock className="w-5 h-5" />}
           color="orange"
         />
         <StatsCard
           title="Resolved"
-          value={mockIssues.filter(i => i.status === 'resolved').length}
+          value={issues.filter(i => i.status === 'resolved').length}
           icon={<CheckCircle className="w-5 h-5" />}
           color="green"
         />
@@ -148,7 +176,7 @@ const MyIssues: React.FC = () => {
 
       <Table
         columns={columns}
-        rows={mockIssues}
+        rows={issues}
         emptyMessage="No issues reported."
       />
     </div>

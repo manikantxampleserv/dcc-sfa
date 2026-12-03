@@ -241,6 +241,9 @@ interface GetVisitsParams {
   zones_id?: number;
   status?: string;
   visit_date?: string;
+  time_filter?: string;
+  start_date?: string;
+  end_date?: string;
 }
 
 interface PaginationMeta {
@@ -332,12 +335,52 @@ export const deleteVisit = async (id: number): Promise<ApiResponse<void>> => {
   return response.data;
 };
 
+/**
+ * Export visits report to Excel matching the Visit Report template
+ * @param params - Query parameters for filtering exported visits
+ * @returns Promise<void>
+ */
+export const exportVisitsReport = async (
+  params?: GetVisitsParams
+): Promise<void> => {
+  const queryParams = new URLSearchParams();
+  if (params?.search) queryParams.append('search', params.search);
+  if (params?.isActive) queryParams.append('isActive', params.isActive);
+  if (params?.status) queryParams.append('status', params.status);
+  if (params?.sales_person_id)
+    queryParams.append('sales_person_id', params.sales_person_id.toString());
+  if (params?.customer_id)
+    queryParams.append('customer_id', params.customer_id.toString());
+  if (params?.time_filter)
+    queryParams.append('time_filter', params.time_filter);
+  if (params?.start_date) queryParams.append('start_date', params.start_date);
+  if (params?.end_date) queryParams.append('end_date', params.end_date);
+
+  const response = await axiosInstance.get(
+    `/reports/visits/export?${queryParams.toString()}`,
+    { responseType: 'blob' }
+  );
+
+  const blob = new Blob([response.data], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', `visits_export_${Date.now()}.xlsx`);
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.URL.revokeObjectURL(url);
+};
+
 export default {
   fetchVisits,
   fetchVisitById,
   createVisit,
   updateVisit,
   deleteVisit,
+  exportVisitsReport,
 };
 
 export type {

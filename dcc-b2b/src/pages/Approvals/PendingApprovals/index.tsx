@@ -1,27 +1,48 @@
 import dayjs from 'dayjs';
-import { Calendar, Check, Clock, TrendingUp, Users, X } from 'lucide-react';
+import { Calendar, Check, Clock, TrendingUp, Truck, Users, X } from 'lucide-react';
 import type { Order } from 'mock/data/orders';
-import { mockOrders } from 'mock/data/orders';
-import React from 'react';
+import { useMockDb } from 'context/MockDataContext';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { ActionButton, ViewButton } from 'shared/ActionButton';
+import ScheduleDeliveryModal from 'shared/ScheduleDeliveryModal';
 import StatsCard from 'shared/StatsCard';
 import type { TableColumn } from 'shared/Table';
 import Table from 'shared/Table';
 
 const PendingApprovals: React.FC = () => {
   const navigate = useNavigate();
+  const { orders, approveOrder, rejectOrder } = useMockDb();
+  const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
+  const [selectedOrderNum, setSelectedOrderNum] = useState<string | undefined>(undefined);
 
-  // Filter for pending orders only
-  const pendingOrders = mockOrders.filter(o => o.status === 'pending_approval');
+  /** Filter for pending orders only, latest on top */
+  const pendingOrders = React.useMemo(() => {
+    return orders
+      .filter(o => o.status === 'pending_approval')
+      .sort((a, b) => {
+        const timeB = new Date(b.created_at || b.updated_at || 0).getTime();
+        const timeA = new Date(a.created_at || a.updated_at || 0).getTime();
+        return timeB - timeA || b.id - a.id;
+      });
+  }, [orders]);
 
   const handleApprove = (orderId: number) => {
-    toast.success(`Order ${orderId} approved successfully.`);
+    approveOrder(orderId);
+    toast.success(`Order approved successfully.`);
+  };
+
+  const handleApproveAndSchedule = (orderId: number, orderNum: string) => {
+    approveOrder(orderId);
+    setSelectedOrderNum(orderNum);
+    setScheduleModalOpen(true);
+    toast.success(`Order approved. Please set delivery schedule.`);
   };
 
   const handleReject = (orderId: number) => {
-    toast.error(`Order ${orderId} rejected.`);
+    rejectOrder(orderId, 'Rejected during review');
+    toast.error(`Order rejected.`);
   };
 
   const columns: TableColumn<Order>[] = [
@@ -80,6 +101,13 @@ const PendingApprovals: React.FC = () => {
             icon={<Check className="w-4 h-4" />}
             color="success"
             tooltip="Approve"
+            size="small"
+          />
+          <ActionButton
+            onClick={() => handleApproveAndSchedule(row.id, row.order_number)}
+            icon={<Truck className="w-4 h-4" />}
+            color="primary"
+            tooltip="Approve & Schedule Delivery"
             size="small"
           />
           <ActionButton
@@ -144,6 +172,15 @@ const PendingApprovals: React.FC = () => {
         columns={columns}
         rows={pendingOrders}
         emptyMessage="No orders pending approval."
+      />
+
+      <ScheduleDeliveryModal
+        open={scheduleModalOpen}
+        onClose={() => {
+          setScheduleModalOpen(false);
+          setSelectedOrderNum(undefined);
+        }}
+        orderNumber={selectedOrderNum}
       />
     </div>
   );

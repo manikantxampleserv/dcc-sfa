@@ -8,8 +8,9 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import type { Invoice } from 'mock/data/invoices';
-import { mockInvoices } from 'mock/data/invoices';
-import React from 'react';
+import { useAuth } from 'context/AuthContext';
+import { useMockDb } from 'context/MockDataContext';
+import React, { useMemo } from 'react';
 import StatsCard from 'shared/StatsCard';
 import type { TableColumn } from 'shared/Table';
 import Table from 'shared/Table';
@@ -26,6 +27,34 @@ const statusColors: Record<
 };
 
 const InvoiceList: React.FC = () => {
+  const { user } = useAuth();
+  const { invoices: allInvoices, orders } = useMockDb();
+  const isCustomer = user?.role === 'customer';
+
+  /** Customer order numbers for role isolation */
+  const customerOrderNumbers = useMemo(() => {
+    return new Set(
+      orders
+        .filter(
+          o =>
+            !isCustomer ||
+            o.customer_sap_code === user?.sapCode ||
+            o.customer_name === user?.company ||
+            o.customer_name === user?.name
+        )
+        .map(o => o.order_number)
+    );
+  }, [orders, isCustomer, user]);
+
+  const invoices = useMemo(() => {
+    if (!isCustomer) return allInvoices;
+    return allInvoices.filter(
+      inv =>
+        customerOrderNumbers.has(inv.order_number) ||
+        inv.customer_name === user?.company ||
+        inv.customer_name === user?.name
+    );
+  }, [allInvoices, isCustomer, customerOrderNumbers, user]);
   const columns: TableColumn<Invoice>[] = [
     {
       id: 'invoice_number',
@@ -104,11 +133,11 @@ const InvoiceList: React.FC = () => {
     },
   ];
 
-  const totalOutstanding = mockInvoices.reduce(
+  const totalOutstanding = invoices.reduce(
     (sum, inv) => sum + inv.balance_due,
     0
   );
-  const overdueCount = mockInvoices.filter(i => i.status === 'overdue').length;
+  const overdueCount = invoices.filter(i => i.status === 'overdue').length;
 
   return (
     <div className="flex flex-col gap-4">
@@ -124,13 +153,13 @@ const InvoiceList: React.FC = () => {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatsCard
           title="Total Invoices"
-          value={mockInvoices.length}
+          value={invoices.length}
           icon={<FileText className="w-5 h-5" />}
           color="blue"
         />
         <StatsCard
           title="Paid Invoices"
-          value={mockInvoices.filter(i => i.status === 'paid').length}
+          value={invoices.filter(i => i.status === 'paid').length}
           icon={<CheckCircle className="w-5 h-5" />}
           color="green"
         />
@@ -150,7 +179,7 @@ const InvoiceList: React.FC = () => {
 
       <Table
         columns={columns}
-        rows={mockInvoices}
+        rows={invoices}
         emptyMessage="No invoices found."
       />
     </div>

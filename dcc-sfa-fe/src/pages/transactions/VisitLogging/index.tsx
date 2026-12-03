@@ -19,7 +19,12 @@ import {
 import { useExportToExcel } from 'hooks/useImportExport';
 import { usePermission } from 'hooks/usePermission';
 import { useUsers } from 'hooks/useUsers';
-import { useDeleteVisit, useVisits, type Visit } from 'hooks/useVisits';
+import {
+  useDeleteVisit,
+  useExportVisits,
+  useVisits,
+  type Visit,
+} from 'hooks/useVisits';
 import {
   Calendar,
   Clock,
@@ -33,6 +38,7 @@ import React, { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ActionButton, DeleteButton, EditButton } from 'shared/ActionButton';
 import Button from 'shared/Button';
+import DateRangeFilter from 'shared/DateRangeFilter';
 import SearchInput from 'shared/SearchInput';
 import Select from 'shared/Select';
 import StatsCard from 'shared/StatsCard';
@@ -52,6 +58,11 @@ const VisitLogging: React.FC = () => {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [limit] = useState(10);
+  const [timeFilter, setTimeFilter] = useState('all');
+  const [customDateRange, setCustomDateRange] = useState({
+    start: '',
+    end: '',
+  });
   const { isCreate, isUpdate, isDelete, isRead } = usePermission('visit');
 
   const {
@@ -66,6 +77,15 @@ const VisitLogging: React.FC = () => {
       status: statusFilter === 'all' ? undefined : statusFilter,
       sales_person_id:
         salespersonFilter === 'all' ? undefined : Number(salespersonFilter),
+      time_filter: timeFilter !== 'all' ? timeFilter : undefined,
+      start_date:
+        timeFilter === 'custom' && customDateRange.start
+          ? customDateRange.start
+          : undefined,
+      end_date:
+        timeFilter === 'custom' && customDateRange.end
+          ? customDateRange.end
+          : undefined,
     },
     {
       enabled: isRead,
@@ -83,7 +103,7 @@ const VisitLogging: React.FC = () => {
   const currentPage = (visitsResponse?.meta?.page || 1) - 1;
 
   const deleteVisitMutation = useDeleteVisit();
-  const exportToExcelMutation = useExportToExcel();
+  const exportVisitsMutation = useExportVisits();
 
   const totalVisits = visitsResponse?.stats?.total_visits ?? 0;
   const activeVisits = visitsResponse?.stats?.active_visits ?? 0;
@@ -129,21 +149,37 @@ const VisitLogging: React.FC = () => {
 
   const handleExportToExcel = useCallback(async () => {
     try {
-      const filters = {
-        search,
-        status: statusFilter === 'all' ? undefined : statusFilter,
-        salesperson:
+      await exportVisitsMutation.mutateAsync({
+        search: search || undefined,
+        isActive:
+          statusFilter === 'all'
+            ? undefined
+            : statusFilter === 'active'
+              ? 'Y'
+              : 'N',
+        sales_person_id:
           salespersonFilter === 'all' ? undefined : Number(salespersonFilter),
-      };
-
-      await exportToExcelMutation.mutateAsync({
-        tableName: 'visits',
-        filters,
+        time_filter: timeFilter !== 'all' ? timeFilter : undefined,
+        start_date:
+          timeFilter === 'custom' && customDateRange.start
+            ? customDateRange.start
+            : undefined,
+        end_date:
+          timeFilter === 'custom' && customDateRange.end
+            ? customDateRange.end
+            : undefined,
       });
     } catch (error) {
       console.error('Error exporting visits:', error);
     }
-  }, [exportToExcelMutation, search, statusFilter, salespersonFilter]);
+  }, [
+    exportVisitsMutation,
+    search,
+    statusFilter,
+    salespersonFilter,
+    timeFilter,
+    customDateRange,
+  ]);
 
   const getStatusColor = (status: string) => {
     const normalized = (status || '').toLowerCase();
@@ -417,7 +453,7 @@ const VisitLogging: React.FC = () => {
 
   return (
     <>
-      <Box className="!mb-3 !flex !justify-between !items-center">
+      <Box className="!mb-3 !flex !justify-between !items-start sm:!items-center !flex-wrap !gap-3">
         <Box>
           <p className="!font-bold text-xl !text-gray-900">Visit Logging</p>
           <p className="!text-gray-500 text-sm">
@@ -425,6 +461,18 @@ const VisitLogging: React.FC = () => {
             operations
           </p>
         </Box>
+        <DateRangeFilter
+          timeFilter={timeFilter}
+          setTimeFilter={val => {
+            setTimeFilter(val);
+            setPage(1);
+          }}
+          customDateRange={customDateRange}
+          setCustomDateRange={val => {
+            setCustomDateRange(val);
+            setPage(1);
+          }}
+        />
       </Box>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
@@ -501,7 +549,10 @@ const VisitLogging: React.FC = () => {
 
                     <Select
                       value={salespersonFilter}
-                      onChange={e => setSalespersonFilter(e.target.value)}
+                      onChange={e => {
+                        setSalespersonFilter(e.target.value);
+                        setPage(1);
+                      }}
                       className="!min-w-60"
                       size="small"
                       disableClearable
@@ -548,12 +599,10 @@ const VisitLogging: React.FC = () => {
                     variant="outlined"
                     className="!capitalize"
                     startIcon={<Download />}
-                    disabled={exportToExcelMutation.isPending}
+                    disabled={exportVisitsMutation.isPending}
                     onClick={handleExportToExcel}
                   >
-                    {exportToExcelMutation.isPending
-                      ? 'Exporting...'
-                      : 'Export'}
+                    {exportVisitsMutation.isPending ? 'Exporting...' : 'Export'}
                   </Button>
                 )}
                 <Button

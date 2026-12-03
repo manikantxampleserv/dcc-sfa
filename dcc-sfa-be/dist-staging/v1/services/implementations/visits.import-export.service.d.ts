@@ -22,6 +22,12 @@ export declare class VisitsImportExportService extends ImportExportService<any> 
     protected prepareDataForImport(data: any, userId: number, tx?: any): Promise<any>;
     protected updateExisting(data: any, userId: number, tx?: any): Promise<any>;
     protected updateExistingDirect(data: any, userId: number): Promise<any>;
+    /**
+     * @method exportToExcel
+     * @description Export visits to Excel matching the Visit Report sample format with date range & filter support
+     * @param {any} options - Export query and filter options
+     * @returns {Promise<Buffer>} Excel file buffer
+     */
     exportToExcel(options?: any): Promise<Buffer>;
 }
 //# sourceMappingURL=visits.import-export.service.d.ts.map

@@ -947,7 +947,7 @@ const router = createBrowserRouter(
         {
           path: '/transactions/promotion-materials-issue',
           element: (
-            <PermissionGuard module="promotion-materials" action="read">
+            <PermissionGuard module="promotion-materials-issue" action="read">
               <PromotionMaterialsIssueManagement />
             </PermissionGuard>
           ),
@@ -955,7 +955,7 @@ const router = createBrowserRouter(
         {
           path: '/transactions/promotion-materials-issue/:id',
           element: (
-            <PermissionGuard module="promotion-materials" action="read">
+            <PermissionGuard module="promotion-materials-issue" action="read">
               <PromotionMaterialsIssueDetail />
             </PermissionGuard>
           ),

@@ -21,7 +21,7 @@ router.post(
   '/promotion-materials-issue',
   authenticateToken,
   auditCreate('promotion_materials_issue'),
-  requirePermission([{ module: 'promotion-materials', action: 'create' }]),
+  requirePermission([{ module: 'promotion-materials-issue', action: 'create' }]),
   createPromotionMaterialsIssueValidation,
   validate,
   promotionMaterialsIssueController.createPromotionMaterialsIssue
@@ -30,14 +30,14 @@ router.post(
 router.get(
   '/promotion-materials-issue',
   authenticateToken,
-  requirePermission([{ module: 'promotion-materials', action: 'read' }]),
+  requirePermission([{ module: 'promotion-materials-issue', action: 'read' }]),
   promotionMaterialsIssueController.getPromotionMaterialsIssues
 );
 
 router.get(
   '/promotion-materials-issue/:id',
   authenticateToken,
-  requirePermission([{ module: 'promotion-materials', action: 'read' }]),
+  requirePermission([{ module: 'promotion-materials-issue', action: 'read' }]),
   validate,
   promotionMaterialsIssueController.getPromotionMaterialsIssueById
 );
@@ -45,7 +45,7 @@ router.get(
 router.get(
   '/promotion-materials-issue/:id/issue-note',
   authenticateToken,
-  requirePermission([{ module: 'promotion-materials', action: 'read' }]),
+  requirePermission([{ module: 'promotion-materials-issue', action: 'read' }]),
   promotionMaterialsIssueController.getGoodsIssueNote
 );
 
@@ -53,7 +53,7 @@ router.put(
   '/promotion-materials-issue/:id',
   authenticateToken,
   auditUpdate('promotion_materials_issue'),
-  requirePermission([{ module: 'promotion-materials', action: 'update' }]),
+  requirePermission([{ module: 'promotion-materials-issue', action: 'update' }]),
   updatePromotionMaterialsIssueValidation,
   validate,
   promotionMaterialsIssueController.updatePromotionMaterialsIssue
@@ -63,7 +63,7 @@ router.delete(
   '/promotion-materials-issue/:id',
   authenticateToken,
   auditDelete('promotion_materials_issue'),
-  requirePermission([{ module: 'promotion-materials', action: 'delete' }]),
+  requirePermission([{ module: 'promotion-materials-issue', action: 'delete' }]),
   promotionMaterialsIssueController.deletePromotionMaterialsIssue
 );
 
