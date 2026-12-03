@@ -43,6 +43,7 @@ interface BarItem {
  */
 interface OutletRecord {
   assetId?: string | number | null;
+  assetType?: string;
   zone: string;
   route: string;
   routeName: string;
@@ -92,6 +93,7 @@ interface MasterRecord {
  */
 interface DepotRecord {
   assetId?: string | number | null;
+  assetType?: string;
   zone: string;
   barcode: string;
   serial: string;
@@ -114,6 +116,7 @@ const EMPTY_DASHBOARD: CoolerTrackingDashboardData = {
     custTypes: [],
     channels: [],
     brands: [],
+    assetTypes: [],
     staleCount: 0,
     installTrend: [],
     scanTrend: [],
@@ -124,7 +127,7 @@ const EMPTY_DASHBOARD: CoolerTrackingDashboardData = {
   denomMeta: {},
   masterMeta: { depots: [], zones: [], zoneRoutes: {} },
   masterRecords: [],
-  depotMeta: { total: 0, zones: [], brands: [] },
+  depotMeta: { total: 0, zones: [], brands: [], assetTypes: [] },
   depotRecords: [],
 };
 
@@ -1015,6 +1018,7 @@ const AssetReport: React.FC = () => {
   const [fCategory, setFCategory] = useState('');
   const [fCustType, setFCustType] = useState('');
   const [fChannel, setFChannel] = useState('');
+  const [fAssetType, setFAssetType] = useState('');
   const [installWindowDays, setInstallWindowDays] = useState(30);
 
   /**
@@ -1041,6 +1045,7 @@ const AssetReport: React.FC = () => {
    * Depot View Filter and Reconciliation States
    */
   const [depotZoneFilter, setDepotZoneFilter] = useState('');
+  const [depotAssetTypeFilter, setDepotAssetTypeFilter] = useState('');
   const [physicalCounts, setPhysicalCounts] = useState<Record<string, string>>(
     {}
   );
@@ -1072,6 +1077,7 @@ const AssetReport: React.FC = () => {
       if (fCategory && r.category !== fCategory) return false;
       if (fCustType && r.custType !== fCustType) return false;
       if (fChannel && r.channel !== fChannel) return false;
+      if (fAssetType && (r.assetType || 'Cooler') !== fAssetType) return false;
       return true;
     });
   }, [
@@ -1083,6 +1089,7 @@ const AssetReport: React.FC = () => {
     fCategory,
     fCustType,
     fChannel,
+    fAssetType,
   ]);
 
   /**
@@ -1276,6 +1283,7 @@ const AssetReport: React.FC = () => {
     setFCategory('');
     setFCustType('');
     setFChannel('');
+    setFAssetType('');
     setOutletSearch('');
     setOutletPage(1);
   };
@@ -1334,6 +1342,7 @@ const AssetReport: React.FC = () => {
     const headers = [
       'Location Type',
       'Asset ID',
+      'Asset Type',
       'Barcode',
       'Serial Number',
       'Brand',
@@ -1356,6 +1365,7 @@ const AssetReport: React.FC = () => {
     const outletData = (ORECORDS || []).map((r: OutletRecord) => [
       'Outlet',
       r.assetId || '',
+      r.assetType || 'Cooler',
       r.barcode || '',
       r.serial || '',
       r.brand || '',
@@ -1378,6 +1388,7 @@ const AssetReport: React.FC = () => {
     const depotData = (DRECORDS || []).map((r: DepotRecord) => [
       'Depot',
       r.assetId || '',
+      r.assetType || 'Cooler',
       r.barcode || '',
       r.serial || '',
       r.brand || '',
@@ -1472,10 +1483,17 @@ const AssetReport: React.FC = () => {
    * Depot View Computations
    */
   const filteredDepotRecords = useMemo(() => {
-    return depotZoneFilter
-      ? DRECORDS.filter(r => r.zone === depotZoneFilter)
-      : DRECORDS;
-  }, [DRECORDS, depotZoneFilter]);
+    return DRECORDS.filter(r => {
+      if (depotZoneFilter && r.zone !== depotZoneFilter) return false;
+      if (
+        depotAssetTypeFilter &&
+        (r.assetType || 'Cooler') !== depotAssetTypeFilter
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [DRECORDS, depotZoneFilter, depotAssetTypeFilter]);
 
   const scopedDepotZones = depotZoneFilter ? [depotZoneFilter] : DM.zones;
 
@@ -1877,6 +1895,27 @@ const AssetReport: React.FC = () => {
                   {OM.channels.map(ch => (
                     <MenuItem value={ch} key={ch}>
                       {ch}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </div>
+              <div className="flex flex-col gap-1.5 min-w-[150px]">
+                <label className="text-[11px] font-bold text-r-faint uppercase tracking-wider">
+                  Asset type
+                </label>
+                <Select
+                  compact
+                  disableClearable
+                  value={fAssetType}
+                  onChange={e => {
+                    setFAssetType((e.target.value as string) || '');
+                    setOutletPage(1);
+                  }}
+                >
+                  <MenuItem value="">All asset types</MenuItem>
+                  {(OM.assetTypes || []).map(at => (
+                    <MenuItem value={at} key={at}>
+                      {at}
                     </MenuItem>
                   ))}
                 </Select>
@@ -2735,10 +2774,32 @@ const AssetReport: React.FC = () => {
                   ))}
                 </Select>
               </div>
+              <div className="flex flex-col gap-1.5 min-w-[150px]">
+                <label className="text-[11px] font-bold text-r-faint uppercase tracking-wider">
+                  Asset type
+                </label>
+                <Select
+                  compact
+                  disableClearable
+                  value={depotAssetTypeFilter}
+                  onChange={e => {
+                    setDepotAssetTypeFilter((e.target.value as string) || '');
+                    setDepotPage(1);
+                  }}
+                >
+                  <MenuItem value="">All asset types</MenuItem>
+                  {(DM.assetTypes || []).map(at => (
+                    <MenuItem value={at} key={at}>
+                      {at}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </div>
               <button
                 className="border border-r-border bg-[#FBFBFD] hover:bg-r-line rounded-r-sm px-4 text-xs font-semibold text-r-muted cursor-pointer h-7 inline-flex items-center justify-center transition-colors"
                 onClick={() => {
                   setDepotZoneFilter('');
+                  setDepotAssetTypeFilter('');
                   setDepotPage(1);
                 }}
               >

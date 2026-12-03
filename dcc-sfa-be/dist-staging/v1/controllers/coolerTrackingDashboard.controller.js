@@ -5,6 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.coolerTrackingDashboardController = void 0;
 const prisma_client_1 = __importDefault(require("../../configs/prisma.client"));
+const permissions_config_1 = require("../../configs/permissions.config");
 /**
  * @function daysBetween
  * Full days between two dates (a - b).
@@ -66,26 +67,27 @@ exports.coolerTrackingDashboardController = {
      * Design: ALL queries avoid IN/NOT IN with large arrays to stay under SQL
      * Server's 2100-parameter cap. Joins are done in memory using Maps.
      */
-    async getDashboardData(_req, res) {
+    async getDashboardData(req, res) {
         try {
             const today = new Date();
             today.setHours(0, 0, 0, 0);
-            const coolerRows = await prisma_client_1.default.coolers.findMany({
-                where: { approval_status: 'A', is_active: 'Y' },
-                select: {
-                    id: true,
-                    customer_id: true,
-                    asset_master_id: true,
-                    cooler_sub_type_id: true,
-                    brand: true,
-                    model: true,
-                    serial_number: true,
-                    status: true,
-                    install_date: true,
-                    last_scanned_date: true,
-                },
-            });
-            if (!coolerRows.length) {
+            const userReq = req.user;
+            let isScopeRestricted = false;
+            let userDepotIds = [];
+            if (userReq && !(0, permissions_config_1.isAdminRole)(userReq.role || '')) {
+                isScopeRestricted = true;
+                const userDepots = await prisma_client_1.default.user_depots.findMany({
+                    where: { user_id: userReq.id, is_active: 'Y' },
+                    select: { depot_id: true },
+                });
+                userDepotIds = userDepots
+                    .map((ud) => ud.depot_id)
+                    .filter((id) => id !== null);
+                if (userReq.depot_id && !userDepotIds.includes(userReq.depot_id)) {
+                    userDepotIds.push(userReq.depot_id);
+                }
+            }
+            if (isScopeRestricted && userDepotIds.length === 0) {
                 const emptyDate = today.toLocaleDateString('en-GB', {
                     day: '2-digit',
                     month: 'short',
@@ -105,6 +107,7 @@ exports.coolerTrackingDashboardController = {
                             custTypes: [],
                             channels: [],
                             brands: [],
+                            assetTypes: [],
                             staleCount: 0,
                             installTrend: [],
                             scanTrend: [],
@@ -115,12 +118,30 @@ exports.coolerTrackingDashboardController = {
                         denomMeta: {},
                         masterMeta: { depots: [], zones: [], zoneRoutes: {} },
                         masterRecords: [],
-                        depotMeta: { total: 0, zones: [], brands: [] },
+                        depotMeta: { total: 0, zones: [], brands: [], assetTypes: [] },
                         depotRecords: [],
                     },
                 });
             }
-            const latestInspectionsRaw = await prisma_client_1.default.$queryRaw `
+            const coolerRows = await prisma_client_1.default.coolers.findMany({
+                where: { approval_status: 'A', is_active: 'Y' },
+                select: {
+                    id: true,
+                    code: true,
+                    customer_id: true,
+                    asset_master_id: true,
+                    cooler_sub_type_id: true,
+                    cooler_types: { select: { name: true } },
+                    brand: true,
+                    model: true,
+                    serial_number: true,
+                    status: true,
+                    install_date: true,
+                    last_scanned_date: true,
+                },
+            });
+            const latestInspectionsRaw = coolerRows.length
+                ? await prisma_client_1.default.$queryRaw `
         SELECT ci.cooler_id, ci.inspection_date, ci.is_working
         FROM cooler_inspections ci
         INNER JOIN (
@@ -130,7 +151,8 @@ exports.coolerTrackingDashboardController = {
         ) latest
           ON ci.cooler_id = latest.cooler_id
          AND ci.inspection_date = latest.max_date
-      `;
+      `
+                : [];
             /** Map: cooler_id → latest inspection row */
             const latestInspectionMap = new Map();
             for (const ins of latestInspectionsRaw) {
@@ -141,19 +163,24 @@ exports.coolerTrackingDashboardController = {
             }
             const assetMasterRows = await prisma_client_1.default.asset_master.findMany({
                 where: {
-                    asset_master_asset_types: { name: 'Cooler' },
                     is_active: 'Y',
+                    asset_master_asset_types: { is_active: 'Y' },
                 },
                 select: {
                     id: true,
+                    code: true,
                     barcode: true,
                     serial_number: true,
                     depot_id: true,
+                    outlet_id: true,
+                    installation_date: true,
                     last_scanned_date: true,
                     current_status: true,
+                    brand: true,
+                    asset_master_asset_types: { select: { name: true } },
                     asset_master_brands: { select: { name: true } },
                     asset_master_asset_sub_types: { select: { name: true } },
-                    asset_master_depot: { select: { name: true } },
+                    asset_master_depot: { select: { id: true, name: true } },
                 },
             });
             const assetMasterMap = new Map(assetMasterRows.map((a) => [a.id, a]));
@@ -161,13 +188,14 @@ exports.coolerTrackingDashboardController = {
                 select: { id: true, name: true },
             });
             const subTypeMap = new Map(subTypeRows.map((s) => [s.id, s.name]));
-            const allCustomerRows = await prisma_client_1.default.customers.findMany({
+            const rawCustomerRows = await prisma_client_1.default.customers.findMany({
                 where: { is_active: 'Y' },
                 select: {
                     id: true,
                     code: true,
                     name: true,
-                    customer_depot: { select: { name: true } },
+                    depot_id: true,
+                    customer_depot: { select: { id: true, name: true } },
                     customer_category_customer: { select: { category_name: true } },
                     customer_type_customer: { select: { type_name: true } },
                     customer_channel_customer: { select: { channel_name: true } },
@@ -179,13 +207,48 @@ exports.coolerTrackingDashboardController = {
                                 select: {
                                     name: true,
                                     zone_supervisor: { select: { name: true } },
-                                    zone_depots: { select: { name: true } },
+                                    zone_depots: { select: { id: true, name: true } },
                                 },
                             },
                         },
                     },
                 },
             });
+            const userDepotIdSet = new Set(userDepotIds);
+            const resolveCustomerDepotName = (cust, preferCustomerDepot = false) => {
+                const zoneDepot = cust.customer_routes?.route_zones?.zone_depots;
+                const custDepot = cust.customer_depot;
+                if (isScopeRestricted) {
+                    if (preferCustomerDepot) {
+                        if (custDepot?.id != null && userDepotIdSet.has(custDepot.id)) {
+                            return custDepot.name || 'Unassigned';
+                        }
+                        if (zoneDepot?.id != null && userDepotIdSet.has(zoneDepot.id)) {
+                            return zoneDepot.name || 'Unassigned';
+                        }
+                    }
+                    else {
+                        if (zoneDepot?.id != null && userDepotIdSet.has(zoneDepot.id)) {
+                            return zoneDepot.name || 'Unassigned';
+                        }
+                        if (custDepot?.id != null && userDepotIdSet.has(custDepot.id)) {
+                            return custDepot.name || 'Unassigned';
+                        }
+                    }
+                    return 'Unassigned';
+                }
+                return preferCustomerDepot
+                    ? custDepot?.name || zoneDepot?.name || 'Unassigned'
+                    : zoneDepot?.name || custDepot?.name || 'Unassigned';
+            };
+            const allCustomerRows = isScopeRestricted
+                ? rawCustomerRows.filter((cust) => {
+                    const custDepotId = cust.customer_depot?.id ?? cust.depot_id ?? null;
+                    const zoneDepotId = cust.customer_routes?.route_zones?.zone_depots?.id ?? null;
+                    return ((custDepotId !== null && userDepotIdSet.has(custDepotId)) ||
+                        (zoneDepotId !== null && userDepotIdSet.has(zoneDepotId)));
+                })
+                : rawCustomerRows;
             /** Map: customer_id → customer row */
             const customerMap = new Map(allCustomerRows.map((c) => [c.id, c]));
             const outletRecords = [];
@@ -197,14 +260,17 @@ exports.coolerTrackingDashboardController = {
             const custTypeSet = new Set();
             const channelSet = new Set();
             const brandSet = new Set();
+            const assetTypeSet = new Set();
             const supervisorZonesMap = {};
             const zoneRoutesMap = {};
             const installTrendMap = {};
+            const scopedCoolerIds = new Set();
             let staleCount = 0;
             for (const c of coolerRows) {
                 const customer = customerMap.get(c.customer_id);
                 if (!customer)
                     continue;
+                scopedCoolerIds.add(c.id);
                 const route = customer.customer_routes;
                 const zone = route?.route_zones;
                 const category = customer.customer_category_customer?.category_name || 'General';
@@ -214,12 +280,13 @@ exports.coolerTrackingDashboardController = {
                 const routeCode = route?.code || 'Unassigned';
                 const routeName = route?.name || 'Unassigned';
                 const supervisorName = zone?.zone_supervisor?.name || 'Unassigned';
-                const depotName = zone?.zone_depots?.name ||
-                    customer.customer_depot?.name ||
-                    'Unassigned';
+                const depotName = resolveCustomerDepotName(customer, false);
                 const assetMaster = c.asset_master_id
                     ? assetMasterMap.get(c.asset_master_id)
                     : null;
+                const assetType = assetMaster?.asset_master_asset_types?.name ||
+                    c.cooler_types?.name ||
+                    'Cooler';
                 const brand = assetMaster?.asset_master_brands?.name || c.brand || 'Generic';
                 const subtype = (c.cooler_sub_type_id
                     ? subTypeMap.get(c.cooler_sub_type_id)
@@ -247,6 +314,8 @@ exports.coolerTrackingDashboardController = {
                     channelSet.add(channel);
                 if (brand)
                     brandSet.add(brand);
+                if (assetType)
+                    assetTypeSet.add(assetType);
                 if (supervisorName && zoneName) {
                     (supervisorZonesMap[supervisorName] ||= new Set()).add(zoneName);
                 }
@@ -327,6 +396,134 @@ exports.coolerTrackingDashboardController = {
                     code: customerCode,
                     outlet: outletName,
                     assetId: c.asset_master_id ?? null,
+                    assetType,
+                    barcode,
+                    serial,
+                    brand,
+                    subtype,
+                    status,
+                    lastScan: lastScanFormatted,
+                    lastScanDate: lastScanDate
+                        ? lastScanDate.toISOString().slice(0, 10)
+                        : null,
+                    days,
+                    bucket,
+                    danger,
+                    lost,
+                    stale,
+                    installDate: installDateStr,
+                    daysSinceInstall,
+                    installDelayBucket: days === null && daysSinceInstall !== null
+                        ? installDelayBucket(daysSinceInstall)
+                        : null,
+                });
+            }
+            const deployedAssetIdSet = new Set(coolerRows
+                .map((c) => c.asset_master_id)
+                .filter((id) => id != null));
+            for (const a of assetMasterRows) {
+                if (a.outlet_id == null || deployedAssetIdSet.has(a.id))
+                    continue;
+                const customer = customerMap.get(a.outlet_id);
+                if (!customer)
+                    continue;
+                const route = customer.customer_routes;
+                const zone = route?.route_zones;
+                const category = customer.customer_category_customer?.category_name || 'General';
+                const custType = customer.customer_type_customer?.type_name || 'Standard';
+                const channel = customer.customer_channel_customer?.channel_name || null;
+                const zoneName = zone?.name || 'Unassigned';
+                const routeCode = route?.code || 'Unassigned';
+                const routeName = route?.name || 'Unassigned';
+                const supervisorName = zone?.zone_supervisor?.name || 'Unassigned';
+                const depotName = resolveCustomerDepotName(customer, false);
+                const assetType = a.asset_master_asset_types?.name || 'Cooler';
+                const brand = a.asset_master_brands?.name || a.brand || 'Generic';
+                const subtype = a.asset_master_asset_sub_types?.name || 'Standard';
+                const serial = a.serial_number || a.code || '—';
+                const barcode = a.barcode || a.code || '—';
+                const outletName = customer.name || 'Unknown Outlet';
+                const customerCode = customer.code || '—';
+                if (zoneName)
+                    zoneSet.add(zoneName);
+                if (routeCode)
+                    routeSet.add(routeCode);
+                if (supervisorName)
+                    supervisorSet.add(supervisorName);
+                if (depotName)
+                    depotSet.add(depotName);
+                if (category)
+                    categorySet.add(category);
+                if (custType)
+                    custTypeSet.add(custType);
+                if (channel)
+                    channelSet.add(channel);
+                if (brand)
+                    brandSet.add(brand);
+                if (assetType)
+                    assetTypeSet.add(assetType);
+                if (supervisorName && zoneName) {
+                    (supervisorZonesMap[supervisorName] ||= new Set()).add(zoneName);
+                }
+                if (zoneName && routeCode) {
+                    (zoneRoutesMap[zoneName] ||= new Set()).add(routeCode);
+                }
+                const lastScanDate = a.last_scanned_date
+                    ? new Date(a.last_scanned_date)
+                    : null;
+                const days = lastScanDate
+                    ? daysBetween(today, lastScanDate)
+                    : null;
+                const bucket = scanBucket(days);
+                const danger = days !== null && days > 90;
+                const lost = days !== null && days > 180;
+                const stale = lastScanDate ? lastScanDate.getFullYear() < 2020 : false;
+                if (stale)
+                    staleCount++;
+                const assetStatusStr = String(a.current_status || '')
+                    .toLowerCase()
+                    .trim();
+                const isNotWorking = assetStatusStr === 'maintenance' ||
+                    assetStatusStr === 'damaged' ||
+                    assetStatusStr === 'broken' ||
+                    assetStatusStr === 'faulty';
+                const status = isNotWorking ? 'Not Working' : 'Working';
+                const installDate = a.installation_date
+                    ? new Date(a.installation_date)
+                    : null;
+                const installDateStr = installDate
+                    ? installDate.toISOString().slice(0, 10)
+                    : null;
+                const daysSinceInstall = installDate
+                    ? daysBetween(today, installDate)
+                    : null;
+                if (installDateStr) {
+                    installTrendMap[installDateStr] =
+                        (installTrendMap[installDateStr] ?? 0) + 1;
+                }
+                const lastScanFormatted = lastScanDate
+                    ? lastScanDate.toLocaleString('en-GB', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: true,
+                    })
+                    : null;
+                outletRecords.push({
+                    zone: zoneName,
+                    route: routeCode,
+                    routeName: routeName,
+                    supervisor: supervisorName,
+                    depot: depotName,
+                    category,
+                    custType,
+                    channel,
+                    code: customerCode,
+                    outlet: outletName,
+                    assetId: a.id,
+                    assetType,
                     barcode,
                     serial,
                     brand,
@@ -357,7 +554,8 @@ exports.coolerTrackingDashboardController = {
             }
             const scanTrendMap = {};
             for (const ins of latestInspectionsRaw) {
-                if (ins.inspection_date) {
+                if (ins.inspection_date &&
+                    (!isScopeRestricted || scopedCoolerIds.has(Number(ins.cooler_id)))) {
                     const d = new Date(ins.inspection_date).toISOString().slice(0, 10);
                     scanTrendMap[d] = (scanTrendMap[d] ?? 0) + 1;
                 }
@@ -384,6 +582,7 @@ exports.coolerTrackingDashboardController = {
                 custTypes: Array.from(custTypeSet).sort(),
                 channels: Array.from(channelSet).sort(),
                 brands: Array.from(brandSet).sort(),
+                assetTypes: Array.from(assetTypeSet).sort(),
                 staleCount,
                 installTrend: installTrendArr,
                 scanTrend: scanTrendArr,
@@ -403,7 +602,7 @@ exports.coolerTrackingDashboardController = {
             for (const cust of allCustomerRows) {
                 const route = cust.customer_routes;
                 const zone = route?.route_zones;
-                const depot = cust.customer_depot?.name || zone?.zone_depots?.name || 'Unassigned';
+                const depot = resolveCustomerDepotName(cust, true);
                 const zoneName = zone?.name || 'Unassigned';
                 const routeCode = route?.code || 'Unassigned';
                 const routeName = route?.name || 'Unassigned';
@@ -437,15 +636,17 @@ exports.coolerTrackingDashboardController = {
                     Array.from(rs).sort(),
                 ])),
             };
-            const deployedAssetIdSet = new Set(coolerRows
-                .map((c) => c.asset_master_id)
-                .filter((id) => id != null));
             const depotZoneSet = new Set();
             const depotBrandSet = new Set();
+            const depotAssetTypeSet = new Set();
             const depotRecords = assetMasterRows
-                .filter((a) => a.depot_id != null && !deployedAssetIdSet.has(a.id))
+                .filter((a) => a.depot_id != null &&
+                a.outlet_id == null &&
+                !deployedAssetIdSet.has(a.id) &&
+                (!isScopeRestricted || userDepotIdSet.has(a.depot_id)))
                 .map((a) => {
                 const depotName = a.asset_master_depot?.name || 'Unassigned';
+                const assetType = a.asset_master_asset_types?.name || 'Cooler';
                 const brand = a.asset_master_brands?.name || 'Generic';
                 const subtype = a.asset_master_asset_sub_types?.name || 'Standard';
                 const vBucket = verifyBucket(a.last_scanned_date, today);
@@ -453,8 +654,11 @@ exports.coolerTrackingDashboardController = {
                     depotZoneSet.add(depotName);
                 if (brand)
                     depotBrandSet.add(brand);
+                if (assetType)
+                    depotAssetTypeSet.add(assetType);
                 return {
                     assetId: a.id,
+                    assetType,
                     zone: depotName,
                     barcode: a.barcode || a.serial_number || '—',
                     serial: a.serial_number || a.barcode || '—',
@@ -470,6 +674,7 @@ exports.coolerTrackingDashboardController = {
                 total: depotRecords.length,
                 zones: Array.from(depotZoneSet).sort(),
                 brands: Array.from(depotBrandSet).sort(),
+                assetTypes: Array.from(depotAssetTypeSet).sort(),
             };
             return res.json({
                 success: true,
