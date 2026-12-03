@@ -26,6 +26,7 @@ export interface OutletMeta {
   custTypes: string[];
   channels: string[];
   brands: string[];
+  assetTypes?: string[];
   staleCount: number;
   installTrend: TrendPoint[];
   scanTrend: TrendPoint[];
@@ -46,6 +47,7 @@ export interface OutletRecord {
   code: string;
   outlet: string;
   assetId?: number | null;
+  assetType?: string;
   barcode: string;
   serial: string;
   brand: string;
@@ -88,11 +90,13 @@ export interface DepotMeta {
   total: number;
   zones: string[];
   brands: string[];
+  assetTypes?: string[];
 }
 
 /** A single depot stock record */
 export interface DepotRecord {
   assetId?: number | null;
+  assetType?: string;
   zone: string;
   barcode: string;
   serial: string;
