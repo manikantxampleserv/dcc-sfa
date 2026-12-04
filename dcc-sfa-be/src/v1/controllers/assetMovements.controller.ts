@@ -4,6 +4,7 @@ import prisma from '../../configs/prisma.client';
 import { createAssetMovementApprovalWorkflow } from '../../helpers';
 import { createRequest } from './requests.controller';
 import { ContractGenerationService } from '../../services/contractGeneration.service';
+import { logAssetActivity } from '../../utils/assetActivity.util';
 
 interface AssetMovementSerialized {
   id: number;
@@ -590,6 +591,34 @@ export const assetMovementsController = {
         console.log(
           `Asset Master records updated for ${assetIds.length} assets during movement`
         );
+
+        const fromLabel =
+          assetMovement.asset_movement_from_depot?.name ||
+          assetMovement.asset_movement_from_customer?.name ||
+          data.from_direction ||
+          'Origin';
+        const toLabel =
+          assetMovement.asset_movement_to_depot?.name ||
+          assetMovement.asset_movement_to_customer?.name ||
+          data.to_direction ||
+          'Destination';
+        const movementTypeLabel = data.movement_type || 'Movement';
+
+        for (const assetId of assetIds) {
+          await logAssetActivity({
+            assetId,
+            eventType: 'movement',
+            title: `${movementTypeLabel}: ${fromLabel} → ${toLabel}`,
+            description: data.notes || data.return_reason || null,
+            status: assetStatusUpdate,
+            locationName: toLabel,
+            customerId: toCustomerId || fromCustomerId || null,
+            depotId: toDepotId || fromDepotId || null,
+            performedBy: Number(data.performed_by) || req.user?.id || 1,
+            sourceTable: 'asset_movements',
+            sourceId: assetMovement.id,
+          });
+        }
       } catch (updateError) {
         console.error('Error updating asset master records:', updateError);
       }
@@ -1395,6 +1424,35 @@ export const assetMovementsController = {
                   true,
                   req.user?.id || 1
                 );
+              }
+
+              const existingMoveAct = await prisma.asset_activities.findFirst({
+                where: {
+                  asset_id: assetId,
+                  source_table: 'asset_movements',
+                  source_id: Number(id),
+                  is_active: 'Y',
+                },
+              });
+
+              if (existingMoveAct) {
+                await prisma.asset_activities.update({
+                  where: { id: existingMoveAct.id },
+                  data: { status: 'Installed' },
+                });
+              } else {
+                await logAssetActivity({
+                  assetId,
+                  eventType: 'movement',
+                  title: `${updated.movement_type || 'Installation'} Approved`,
+                  description: updated.notes || null,
+                  status: 'Installed',
+                  customerId: updated.to_customer_id || null,
+                  depotId: updated.from_depot_id || null,
+                  performedBy: req.user?.id || updated.performed_by || 1,
+                  sourceTable: 'asset_movements',
+                  sourceId: Number(id),
+                });
               }
             }
           } catch (coolerSyncErr) {
