@@ -340,6 +340,7 @@ export const userController = {
         depot_id,
         zone_id,
         reporting_to,
+        version,
       } = req.query;
 
       const page_num = parseInt(page as string, 10);
@@ -394,6 +395,12 @@ export const userController = {
         }),
         ...(zone_id && { zone_id: Number(zone_id) }),
         ...(reporting_to && { reporting_to: Number(reporting_to) }),
+        ...(version &&
+          (version === 'none'
+            ? {
+                OR: [{ version: null }, { version: '' }],
+              }
+            : { version: version as string })),
       };
 
       if (isScopeRestricted) {
@@ -499,6 +506,20 @@ export const userController = {
         },
       });
 
+      const distinctVersions = await prisma.users.findMany({
+        where: {
+          ...hiddenUsersPrismaFilter,
+          version: { not: null },
+        },
+        select: { version: true },
+        distinct: ['version'],
+        orderBy: { version: 'asc' },
+      });
+
+      const versions = distinctVersions
+        .map((u: any) => u.version)
+        .filter((v: any) => typeof v === 'string' && v.trim() !== '');
+
       res.success(
         'Users retrieved successfully',
         data
@@ -511,6 +532,7 @@ export const userController = {
           active_users: activeUsers,
           inactive_users: inactiveUsers,
           new_users: newUsersThisMonth,
+          versions,
         }
       );
     } catch (error: any) {

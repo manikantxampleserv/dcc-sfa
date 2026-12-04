@@ -14,7 +14,7 @@ interface RecentActivity {
 }
 
 interface User {
-  version: string;
+  version?: string | null;
   id: number;
   email: string;
   name: string;
@@ -140,6 +140,7 @@ interface GetUsersParams {
   depot_id?: number;
   zone_id?: number;
   reporting_to?: number;
+  version?: string;
 }
 
 interface UpdateProfilePayload {
