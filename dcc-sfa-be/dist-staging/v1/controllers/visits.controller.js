@@ -11,6 +11,7 @@ const inventory_utils_1 = require("../utils/inventory.utils");
 const permissions_config_1 = require("../../configs/permissions.config");
 const dateFilters_1 = require("../../utils/dateFilters");
 const visits_import_export_service_1 = require("../services/implementations/visits.import-export.service");
+const assetActivity_util_1 = require("../../utils/assetActivity.util");
 function serializeVisit(visit) {
     return {
         id: visit.id,
@@ -1473,19 +1474,21 @@ exports.visitsController = {
                                             ? new Date(inspection.next_inspection_due)
                                             : undefined,
                                     };
+                                    let savedInspection;
                                     if (inspection.id) {
-                                        const updatedInspection = await tx.cooler_inspections.update({
-                                            where: { id: inspection.id },
-                                            data: {
-                                                ...processedInspectionData,
-                                                updatedate: new Date(),
-                                                updatedby: req.user?.id || visit.createdby || 1,
-                                            },
-                                        });
-                                        inspectionIds.push(updatedInspection.id);
+                                        savedInspection =
+                                            await tx.cooler_inspections.update({
+                                                where: { id: inspection.id },
+                                                data: {
+                                                    ...processedInspectionData,
+                                                    updatedate: new Date(),
+                                                    updatedby: req.user?.id || visit.createdby || 1,
+                                                },
+                                            });
+                                        inspectionIds.push(savedInspection.id);
                                     }
                                     else {
-                                        const newInspection = await tx.cooler_inspections.create({
+                                        savedInspection = await tx.cooler_inspections.create({
                                             data: {
                                                 ...processedInspectionData,
                                                 createdate: new Date(),
@@ -1493,8 +1496,32 @@ exports.visitsController = {
                                                 log_inst: 1,
                                             },
                                         });
-                                        inspectionIds.push(newInspection.id);
+                                        inspectionIds.push(savedInspection.id);
                                     }
+                                    await (0, assetActivity_util_1.syncInspectionAssetActivity)({
+                                        assetId: asset.id,
+                                        coolerId: cooler.id,
+                                        inspectionId: savedInspection.id,
+                                        visitId,
+                                        isWorking: inspection.is_working,
+                                        temperature: inspection.temperature,
+                                        issues: inspection.issues,
+                                        actionTaken: inspection.action_taken,
+                                        actionRequired: inspection.action_required,
+                                        inspectionDate,
+                                        locationName: asset.current_location || null,
+                                        customerId: visit.customer_id ||
+                                            cooler.customer_id ||
+                                            asset.outlet_id ||
+                                            null,
+                                        depotId: asset.depot_id || null,
+                                        performedBy: Number(inspection.inspected_by) ||
+                                            req.user?.id ||
+                                            Number(visit.sales_person_id) ||
+                                            Number(visit.createdby) ||
+                                            1,
+                                        isUpdate: Boolean(inspection.id),
+                                    }, tx);
                                 }
                             }
                             if (survey && survey.survey_response) {

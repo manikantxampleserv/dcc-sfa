@@ -9,6 +9,7 @@ const prisma_client_1 = __importDefault(require("../../configs/prisma.client"));
 const helpers_1 = require("../../helpers");
 const requests_controller_1 = require("./requests.controller");
 const contractGeneration_service_1 = require("../../services/contractGeneration.service");
+const assetActivity_util_1 = require("../../utils/assetActivity.util");
 const serializeAssetMovement = (movement, currentApprover = null) => {
     return {
         id: movement.id,
@@ -428,6 +429,30 @@ exports.assetMovementsController = {
                     data: assetUpdateData,
                 });
                 console.log(`Asset Master records updated for ${assetIds.length} assets during movement`);
+                const fromLabel = assetMovement.asset_movement_from_depot?.name ||
+                    assetMovement.asset_movement_from_customer?.name ||
+                    data.from_direction ||
+                    'Origin';
+                const toLabel = assetMovement.asset_movement_to_depot?.name ||
+                    assetMovement.asset_movement_to_customer?.name ||
+                    data.to_direction ||
+                    'Destination';
+                const movementTypeLabel = data.movement_type || 'Movement';
+                for (const assetId of assetIds) {
+                    await (0, assetActivity_util_1.logAssetActivity)({
+                        assetId,
+                        eventType: 'movement',
+                        title: `${movementTypeLabel}: ${fromLabel} → ${toLabel}`,
+                        description: data.notes || data.return_reason || null,
+                        status: assetStatusUpdate,
+                        locationName: toLabel,
+                        customerId: toCustomerId || fromCustomerId || null,
+                        depotId: toDepotId || fromDepotId || null,
+                        performedBy: Number(data.performed_by) || req.user?.id || 1,
+                        sourceTable: 'asset_movements',
+                        sourceId: assetMovement.id,
+                    });
+                }
             }
             catch (updateError) {
                 console.error('Error updating asset master records:', updateError);
@@ -1039,6 +1064,34 @@ exports.assetMovementsController = {
                                     createdby: updated.createdby,
                                     log_inst: updated.log_inst,
                                 }, [assetId], false, true, req.user?.id || 1);
+                            }
+                            const existingMoveAct = await prisma_client_1.default.asset_activities.findFirst({
+                                where: {
+                                    asset_id: assetId,
+                                    source_table: 'asset_movements',
+                                    source_id: Number(id),
+                                    is_active: 'Y',
+                                },
+                            });
+                            if (existingMoveAct) {
+                                await prisma_client_1.default.asset_activities.update({
+                                    where: { id: existingMoveAct.id },
+                                    data: { status: 'Installed' },
+                                });
+                            }
+                            else {
+                                await (0, assetActivity_util_1.logAssetActivity)({
+                                    assetId,
+                                    eventType: 'movement',
+                                    title: `${updated.movement_type || 'Installation'} Approved`,
+                                    description: updated.notes || null,
+                                    status: 'Installed',
+                                    customerId: updated.to_customer_id || null,
+                                    depotId: updated.from_depot_id || null,
+                                    performedBy: req.user?.id || updated.performed_by || 1,
+                                    sourceTable: 'asset_movements',
+                                    sourceId: Number(id),
+                                });
                             }
                         }
                     }

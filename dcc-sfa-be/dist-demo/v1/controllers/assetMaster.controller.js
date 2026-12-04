@@ -8,6 +8,7 @@ const paginate_1 = require("../../utils/paginate");
 const prisma_client_1 = __importDefault(require("../../configs/prisma.client"));
 const blackbaze_1 = require("../../utils/blackbaze");
 const permissions_config_1 = require("../../configs/permissions.config");
+const assetActivity_util_1 = require("../../utils/assetActivity.util");
 const generateAssetCode = async (name) => {
     const prefix = name.slice(0, 3).toUpperCase();
     const lastAssetCode = await prisma_client_1.default.asset_master.findFirst({
@@ -238,6 +239,20 @@ exports.assetMasterController = {
                         },
                     });
                 }
+            }
+            if (last_scanned_date) {
+                await (0, assetActivity_util_1.logAssetActivity)({
+                    assetId: newAsset.id,
+                    eventType: 'verification',
+                    title: 'Asset Verified / Scanned',
+                    description: `Initial scan recorded (${newAsset.serial_number})`,
+                    status: 'working',
+                    locationName: newAsset.current_location || null,
+                    depotId: newAsset.depot_id || null,
+                    performedBy: Number(last_read_by) || req.user?.id || 1,
+                    sourceTable: 'asset_master',
+                    sourceId: newAsset.id,
+                });
             }
             const createdAsset = await prisma_client_1.default.asset_master.findUnique({
                 where: { id: newAsset.id },

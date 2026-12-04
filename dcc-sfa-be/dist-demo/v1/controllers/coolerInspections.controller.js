@@ -8,6 +8,7 @@ const paginate_1 = require("../../utils/paginate");
 const prisma_client_1 = __importDefault(require("../../configs/prisma.client"));
 const blackbaze_1 = require("../../utils/blackbaze");
 const dateFilters_1 = require("../../utils/dateFilters");
+const assetActivity_util_1 = require("../../utils/assetActivity.util");
 const serializeCoolerInspection = (inspection) => ({
     id: inspection.id,
     cooler_id: inspection.cooler_id,
@@ -187,6 +188,22 @@ exports.coolerInspectionsController = {
                         updatedate: new Date(),
                         updatedby: actingUserId,
                     },
+                });
+                await (0, assetActivity_util_1.syncInspectionAssetActivity)({
+                    assetId: linkedAssetMasterId,
+                    coolerId: inspection.cooler_id,
+                    inspectionId: inspection.id,
+                    visitId: inspection.visit_id,
+                    isWorking: inspection.is_working,
+                    temperature: inspection.temperature ? Number(inspection.temperature) : null,
+                    issues: inspection.issues,
+                    actionTaken: inspection.action_taken,
+                    actionRequired: inspection.action_required,
+                    inspectionDate: inspDate,
+                    customerId: inspection.visits?.visit_customers?.id ||
+                        inspection.coolers?.coolers_customers?.id ||
+                        null,
+                    performedBy: inspection.inspected_by || actingUserId,
                 });
             }
             res.status(201).json({
@@ -555,6 +572,29 @@ exports.coolerInspectionsController = {
                     },
                 },
             });
+            const updatedAssetMasterId = inspection.coolers?.cooler_asset_master?.id ||
+                inspection.coolers?.asset_master_id;
+            if (updatedAssetMasterId) {
+                await (0, assetActivity_util_1.syncInspectionAssetActivity)({
+                    assetId: updatedAssetMasterId,
+                    coolerId: inspection.cooler_id,
+                    inspectionId: inspection.id,
+                    visitId: inspection.visit_id,
+                    isWorking: inspection.is_working,
+                    temperature: inspection.temperature ? Number(inspection.temperature) : null,
+                    issues: inspection.issues,
+                    actionTaken: inspection.action_taken,
+                    actionRequired: inspection.action_required,
+                    inspectionDate: inspection.inspection_date
+                        ? new Date(inspection.inspection_date)
+                        : new Date(),
+                    customerId: inspection.visits?.visit_customers?.id ||
+                        inspection.coolers?.coolers_customers?.id ||
+                        null,
+                    performedBy: inspection.inspected_by || req.user?.id || 1,
+                    isUpdate: true,
+                });
+            }
             res.json({
                 message: 'Cooler inspection updated successfully',
                 data: serializeCoolerInspection(inspection),

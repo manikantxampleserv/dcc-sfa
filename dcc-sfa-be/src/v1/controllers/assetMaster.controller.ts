@@ -3,6 +3,7 @@ import { paginate } from '../../utils/paginate';
 import prisma from '../../configs/prisma.client';
 import { deleteFile, uploadFile } from '../../utils/blackbaze';
 import { isAdminRole } from '../../configs/permissions.config';
+import { logAssetActivity } from '../../utils/assetActivity.util';
 
 interface AssetMasterSerialized {
   id: number;
@@ -339,6 +340,21 @@ export const assetMasterController = {
             },
           });
         }
+      }
+
+      if (last_scanned_date) {
+        await logAssetActivity({
+          assetId: newAsset.id,
+          eventType: 'verification',
+          title: 'Asset Verified / Scanned',
+          description: `Initial scan recorded (${newAsset.serial_number})`,
+          status: 'working',
+          locationName: newAsset.current_location || null,
+          depotId: newAsset.depot_id || null,
+          performedBy: Number(last_read_by) || req.user?.id || 1,
+          sourceTable: 'asset_master',
+          sourceId: newAsset.id,
+        });
       }
 
       const createdAsset = await prisma.asset_master.findUnique({

@@ -12,6 +12,7 @@ import {
 import { isAdminRole } from '../../configs/permissions.config';
 import { getTimeFilter } from '../../utils/dateFilters';
 import { VisitsImportExportService } from '../services/implementations/visits.import-export.service';
+import { syncInspectionAssetActivity } from '../../utils/assetActivity.util';
 
 interface VisitSerialized {
   id: number;
@@ -2232,8 +2233,9 @@ export const visitsController = {
                         : undefined,
                     };
 
+                    let savedInspection: any;
                     if (inspection.id) {
-                      const updatedInspection =
+                      savedInspection =
                         await tx.cooler_inspections.update({
                           where: { id: inspection.id },
                           data: {
@@ -2244,9 +2246,9 @@ export const visitsController = {
                           },
                         });
 
-                      inspectionIds.push(updatedInspection.id);
+                      inspectionIds.push(savedInspection.id);
                     } else {
-                      const newInspection = await tx.cooler_inspections.create({
+                      savedInspection = await tx.cooler_inspections.create({
                         data: {
                           ...processedInspectionData,
                           createdate: new Date(),
@@ -2256,8 +2258,38 @@ export const visitsController = {
                         },
                       });
 
-                      inspectionIds.push(newInspection.id);
+                      inspectionIds.push(savedInspection.id);
                     }
+
+                    await syncInspectionAssetActivity(
+                      {
+                        assetId: asset.id,
+                        coolerId: cooler.id,
+                        inspectionId: savedInspection.id,
+                        visitId,
+                        isWorking: inspection.is_working,
+                        temperature: inspection.temperature,
+                        issues: inspection.issues,
+                        actionTaken: inspection.action_taken,
+                        actionRequired: inspection.action_required,
+                        inspectionDate,
+                        locationName: asset.current_location || null,
+                        customerId:
+                          visit.customer_id ||
+                          cooler.customer_id ||
+                          asset.outlet_id ||
+                          null,
+                        depotId: asset.depot_id || null,
+                        performedBy:
+                          Number(inspection.inspected_by) ||
+                          (req as any).user?.id ||
+                          Number(visit.sales_person_id) ||
+                          Number(visit.createdby) ||
+                          1,
+                        isUpdate: Boolean(inspection.id),
+                      },
+                      tx
+                    );
                   }
                 }
 
