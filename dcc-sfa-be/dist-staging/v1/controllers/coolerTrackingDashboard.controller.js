@@ -640,10 +640,18 @@ exports.coolerTrackingDashboardController = {
             const depotBrandSet = new Set();
             const depotAssetTypeSet = new Set();
             const depotRecords = assetMasterRows
-                .filter((a) => a.depot_id != null &&
-                a.outlet_id == null &&
-                !deployedAssetIdSet.has(a.id) &&
-                (!isScopeRestricted || userDepotIdSet.has(a.depot_id)))
+                .filter((a) => {
+                if (a.depot_id == null || a.outlet_id != null)
+                    return false;
+                if (isScopeRestricted && !userDepotIdSet.has(a.depot_id)) {
+                    return false;
+                }
+                const statusLower = String(a.current_status || '')
+                    .trim()
+                    .toLowerCase();
+                const isDepotHeldStatus = statusLower !== '' && statusLower !== 'installed';
+                return isDepotHeldStatus || !deployedAssetIdSet.has(a.id);
+            })
                 .map((a) => {
                 const depotName = a.asset_master_depot?.name || 'Unassigned';
                 const assetType = a.asset_master_asset_types?.name || 'Cooler';
