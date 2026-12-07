@@ -44,6 +44,7 @@ const UsersManagement: React.FC = () => {
   const [roleFilter, setRoleFilter] = useState('all');
   const [depotFilter, setDepotFilter] = useState('all');
   const [managerFilter, setManagerFilter] = useState('all');
+  const [versionFilter, setVersionFilter] = useState('all');
   const [page, setPage] = useState(1);
   const [limit] = useState(10);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
@@ -114,6 +115,7 @@ const UsersManagement: React.FC = () => {
       role_id: roleFilter === 'all' ? undefined : Number(roleFilter),
       depot_id: depotFilter === 'all' ? undefined : Number(depotFilter),
       reporting_to: managerFilter === 'all' ? undefined : Number(managerFilter),
+      version: versionFilter === 'all' ? undefined : versionFilter,
     },
     {
       enabled: isRead,
@@ -121,6 +123,7 @@ const UsersManagement: React.FC = () => {
   );
 
   const users = usersResponse?.data || [];
+  const versions: string[] = (usersResponse?.stats as any)?.versions || [];
   const pagination = {
     total: usersResponse?.meta?.total || 0,
     page: usersResponse?.meta?.page || 1,
@@ -235,6 +238,21 @@ const UsersManagement: React.FC = () => {
       render: (_value, row) =>
         row.reporting_manager?.name || (
           <span className="italic text-xs text-gray-400">No Reports To </span>
+        ),
+    },
+    {
+      id: 'version',
+      label: 'Version',
+      render: value =>
+        value ? (
+          <Chip
+            label={value}
+            size="small"
+            variant="outlined"
+            color="primary"
+          />
+        ) : (
+          <span className="italic text-xs text-gray-400">No Version</span>
         ),
     },
     ...(isUpdate || isDelete
@@ -482,6 +500,25 @@ const UsersManagement: React.FC = () => {
                           value={manager.id.toString()}
                         >
                           {manager.name}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                    <Select
+                      value={versionFilter}
+                      onChange={e => {
+                        setVersionFilter(e.target.value);
+                        setPage(1);
+                      }}
+                      size="small"
+                      placeholder="Filter by Version"
+                      disableClearable
+                      className="!min-w-44"
+                    >
+                      <MenuItem value="all">All Versions</MenuItem>
+                      <MenuItem value="none">No Version</MenuItem>
+                      {versions.map((ver: string) => (
+                        <MenuItem key={ver} value={ver}>
+                          {ver}
                         </MenuItem>
                       ))}
                     </Select>

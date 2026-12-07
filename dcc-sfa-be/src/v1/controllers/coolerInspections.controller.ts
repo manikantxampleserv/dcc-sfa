@@ -309,7 +309,9 @@ export const coolerInspectionsController = {
 
       const page_num = page ? parseInt(page as string, 10) : 1;
       const limit_num = limit ? parseInt(limit as string, 10) : 10;
-      const searchLower = search ? (search as string).toLowerCase() : '';
+      const searchLower = search
+        ? (search as string).toLowerCase().trim()
+        : '';
 
       const inspectorFilter = inspector_id || inspected_by || user_id;
 
@@ -320,13 +322,42 @@ export const coolerInspectionsController = {
       );
 
       const filters: any = {
-        ...(search && {
+        ...(searchLower && {
           OR: [
             { issues: { contains: searchLower } },
             { action_taken: { contains: searchLower } },
             { coolers: { code: { contains: searchLower } } },
             { coolers: { brand: { contains: searchLower } } },
             { coolers: { model: { contains: searchLower } } },
+            { coolers: { serial_number: { contains: searchLower } } },
+            {
+              coolers: {
+                cooler_asset_master: {
+                  name: { contains: searchLower },
+                },
+              },
+            },
+            {
+              coolers: {
+                cooler_asset_master: {
+                  serial_number: { contains: searchLower },
+                },
+              },
+            },
+            {
+              coolers: {
+                coolers_customers: {
+                  name: { contains: searchLower },
+                },
+              },
+            },
+            {
+              coolers: {
+                coolers_customers: {
+                  code: { contains: searchLower },
+                },
+              },
+            },
             { users: { name: { contains: searchLower } } },
             { users: { email: { contains: searchLower } } },
           ],

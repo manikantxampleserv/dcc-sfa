@@ -61,13 +61,15 @@ const VisitDetail: React.FC = () => {
         if (!cancelled && json?.display_name) {
           setter(json.display_name);
         }
-      } catch {
-        // Ignore reverse geocoding network errors
-      }
+      } catch {}
     };
 
     if (visit?.start_latitude && visit?.start_longitude) {
-      fetchAddress(visit.start_latitude, visit.start_longitude, setStartAddress);
+      fetchAddress(
+        visit.start_latitude,
+        visit.start_longitude,
+        setStartAddress
+      );
     }
     if (visit?.end_latitude && visit?.end_longitude) {
       fetchAddress(visit.end_latitude, visit.end_longitude, setEndAddress);
@@ -942,21 +944,21 @@ const VisitDetail: React.FC = () => {
 
               {visit.amount_collected != null &&
                 Number(visit.amount_collected) > 0 && (
-                <div className="!space-y-0.5">
-                  <Typography
-                    variant="caption"
-                    className="!text-gray-500 !text-xs !uppercase !tracking-wide"
-                  >
-                    Amount Collected
-                  </Typography>
-                  <Typography
-                    variant="body2"
-                    className="!font-semibold !text-primary-600"
-                  >
-                    {formatCurrency(Number(visit.amount_collected))}
-                  </Typography>
-                </div>
-              )}
+                  <div className="!space-y-0.5">
+                    <Typography
+                      variant="caption"
+                      className="!text-gray-500 !text-xs !uppercase !tracking-wide"
+                    >
+                      Amount Collected
+                    </Typography>
+                    <Typography
+                      variant="body2"
+                      className="!font-semibold !text-primary-600"
+                    >
+                      {formatCurrency(Number(visit.amount_collected))}
+                    </Typography>
+                  </div>
+                )}
 
               {visit.next_visit_date && (
                 <div className="!space-y-0.5">
@@ -1472,47 +1474,49 @@ const VisitDetail: React.FC = () => {
           {(visit?.visit_attachments?.length ?? 0) > 0 && (
             <InfoCard title="Visit Attachments" icon={ImageIcon}>
               <div className="!grid !grid-cols-2 sm:!grid-cols-3 md:!grid-cols-4 !gap-4">
-                {visit?.visit_attachments?.slice(0, 4).map((attachment, index) => (
-                  <div
-                    key={attachment.id}
-                    className="!group !relative !flex !flex-col !bg-gray-50 !border !border-gray-200 !rounded-lg !overflow-hidden !cursor-pointer !transition-all !duration-300 hover:!shadow-md hover:!border-primary-300"
-                    onClick={() => handleOpenImage(index)}
-                  >
-                    <div className="!relative !w-full !aspect-square !bg-gray-100 !overflow-hidden">
-                      <img
-                        src={attachment.file_url || ''}
-                        alt={
-                          attachment.description || attachment.file_name || ''
-                        }
-                        className="!w-full !h-full !object-cover !transition-transform !duration-500 group-hover:!scale-110"
-                      />
-                      <div className="!absolute !inset-0 !bg-gradient-to-t !from-black/60 !via-transparent !to-transparent !opacity-0 group-hover:!opacity-100 !transition-opacity !duration-300 !flex !items-end !p-2">
-                        <span className="!text-white !text-xs !font-medium">
-                          Click to view
-                        </span>
+                {visit?.visit_attachments
+                  ?.slice(0, 4)
+                  .map((attachment, index) => (
+                    <div
+                      key={attachment.id}
+                      className="!group !relative !flex !flex-col !bg-gray-50 !border !border-gray-200 !rounded-lg !overflow-hidden !cursor-pointer !transition-all !duration-300 hover:!shadow-md hover:!border-primary-300"
+                      onClick={() => handleOpenImage(index)}
+                    >
+                      <div className="!relative !w-full !aspect-square !bg-gray-100 !overflow-hidden">
+                        <img
+                          src={attachment.file_url || ''}
+                          alt={
+                            attachment.description || attachment.file_name || ''
+                          }
+                          className="!w-full !h-full !object-cover !transition-transform !duration-500 group-hover:!scale-110"
+                        />
+                        <div className="!absolute !inset-0 !bg-gradient-to-t !from-black/60 !via-transparent !to-transparent !opacity-0 group-hover:!opacity-100 !transition-opacity !duration-300 !flex !items-end !p-2">
+                          <span className="!text-white !text-xs !font-medium">
+                            Click to view
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                    <div className="!p-3 !flex-1 !flex !flex-col !justify-between">
-                      <div>
-                        <Typography
-                          variant="body2"
-                          className="!font-bold !text-gray-900 !mb-0.5 !truncate"
-                        >
-                          {getAttachmentLabel(attachment.file_type)}
-                        </Typography>
-                        {attachment.description && (
+                      <div className="!p-3 !flex-1 !flex !flex-col !justify-between">
+                        <div>
                           <Typography
-                            variant="caption"
-                            className="!text-gray-500 !line-clamp-2 !leading-relaxed"
-                            title={attachment.description}
+                            variant="body2"
+                            className="!font-bold !text-gray-900 !mb-0.5 !truncate"
                           >
-                            {attachment.description}
+                            {getAttachmentLabel(attachment.file_type)}
                           </Typography>
-                        )}
+                          {attachment.description && (
+                            <Typography
+                              variant="caption"
+                              className="!text-gray-500 !line-clamp-2 !leading-relaxed"
+                              title={attachment.description}
+                            >
+                              {attachment.description}
+                            </Typography>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
               </div>
             </InfoCard>
           )}
