@@ -221,17 +221,48 @@ exports.coolerInspectionsController = {
             const { page, limit, search, isActive, isWorking, actionRequired, cooler_id, inspected_by, user_id, inspector_id, visit_id, time_filter, start_date, end_date, inspection_date_from, inspection_date_to, } = req.query;
             const page_num = page ? parseInt(page, 10) : 1;
             const limit_num = limit ? parseInt(limit, 10) : 10;
-            const searchLower = search ? search.toLowerCase() : '';
+            const searchLower = search
+                ? search.toLowerCase().trim()
+                : '';
             const inspectorFilter = inspector_id || inspected_by || user_id;
             const timeBasedDateFilter = (0, dateFilters_1.getTimeFilter)(time_filter, start_date, end_date);
             const filters = {
-                ...(search && {
+                ...(searchLower && {
                     OR: [
                         { issues: { contains: searchLower } },
                         { action_taken: { contains: searchLower } },
                         { coolers: { code: { contains: searchLower } } },
                         { coolers: { brand: { contains: searchLower } } },
                         { coolers: { model: { contains: searchLower } } },
+                        { coolers: { serial_number: { contains: searchLower } } },
+                        {
+                            coolers: {
+                                cooler_asset_master: {
+                                    name: { contains: searchLower },
+                                },
+                            },
+                        },
+                        {
+                            coolers: {
+                                cooler_asset_master: {
+                                    serial_number: { contains: searchLower },
+                                },
+                            },
+                        },
+                        {
+                            coolers: {
+                                coolers_customers: {
+                                    name: { contains: searchLower },
+                                },
+                            },
+                        },
+                        {
+                            coolers: {
+                                coolers_customers: {
+                                    code: { contains: searchLower },
+                                },
+                            },
+                        },
                         { users: { name: { contains: searchLower } } },
                         { users: { email: { contains: searchLower } } },
                     ],

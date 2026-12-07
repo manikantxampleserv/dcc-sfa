@@ -285,7 +285,7 @@ exports.userController = {
     },
     async getUsers(req, res) {
         try {
-            const { page = '1', limit = '10', search = '', isActive, role_id, depot_id, zone_id, reporting_to, } = req.query;
+            const { page = '1', limit = '10', search = '', isActive, role_id, depot_id, zone_id, reporting_to, version, } = req.query;
             const page_num = parseInt(page, 10);
             const limit_num = parseInt(limit, 10);
             const searchLower = search.toLowerCase();
@@ -334,6 +334,12 @@ exports.userController = {
                 }),
                 ...(zone_id && { zone_id: Number(zone_id) }),
                 ...(reporting_to && { reporting_to: Number(reporting_to) }),
+                ...(version &&
+                    (version === 'none'
+                        ? {
+                            OR: [{ version: null }, { version: '' }],
+                        }
+                        : { version: version })),
             };
             if (isScopeRestricted) {
                 if (depotIds.length > 0) {
@@ -434,6 +440,18 @@ exports.userController = {
                     ...hiddenUsers_config_1.hiddenUsersPrismaFilter,
                 },
             });
+            const distinctVersions = await prisma_client_1.default.users.findMany({
+                where: {
+                    ...hiddenUsers_config_1.hiddenUsersPrismaFilter,
+                    version: { not: null },
+                },
+                select: { version: true },
+                distinct: ['version'],
+                orderBy: { version: 'asc' },
+            });
+            const versions = distinctVersions
+                .map((u) => u.version)
+                .filter((v) => typeof v === 'string' && v.trim() !== '');
             res.success('Users retrieved successfully', data
                 .filter((user) => !(0, hiddenUsers_config_1.isHiddenUser)(user))
                 .map((user) => serializeUser(user, true, true)), 200, pagination, {
@@ -441,6 +459,7 @@ exports.userController = {
                 active_users: activeUsers,
                 inactive_users: inactiveUsers,
                 new_users: newUsersThisMonth,
+                versions,
             });
         }
         catch (error) {
