@@ -42,7 +42,20 @@ export const mobileErrorLogsController = {
       }
 
       if (error_type) {
-        where.error_type = (error_type as string).trim();
+        const selectedErrorType = error_type as string;
+        if (selectedErrorType === 'Unknown') {
+          where.AND = [
+            {
+              OR: [
+                { error_type: 'Unknown' },
+                { error_type: null },
+                { error_type: '' },
+              ],
+            },
+          ];
+        } else {
+          where.error_type = selectedErrorType;
+        }
       }
 
       if (screen_name) {
@@ -81,6 +94,18 @@ export const mobileErrorLogsController = {
         limit: limitNum,
         orderBy: { createdate: 'desc' },
       });
+
+      const errorTypeGroups = await model.groupBy({
+        by: ['error_type'],
+      });
+      const errorTypes = Array.from(
+        new Set<string>(
+          errorTypeGroups.map(
+            (group: { error_type: string | null }) =>
+              group.error_type || 'Unknown'
+          )
+        )
+      ).sort((a, b) => a.localeCompare(b));
 
       const userIds = Array.from(
         new Set(data.map((log: any) => log.user_id).filter(Boolean))
@@ -151,6 +176,7 @@ export const mobileErrorLogsController = {
       return res.status(200).json({
         success: true,
         data: serializedLogs,
+        error_types: errorTypes,
         stats: {
           total_errors,
           today_errors,

@@ -791,6 +791,20 @@ const ManageAssetMaintenance: React.FC<ManageAssetMaintenanceProps> = ({
                         : 'Recently'}
                     </Typography>
                   </Box>
+                  <Box>
+                    <span className="text-gray-400 uppercase tracking-wider text-[10px] font-bold block">
+                      Created By
+                    </span>
+                    <Typography
+                      variant="caption"
+                      className="!text-gray-700 !text-xs !block !mt-0.5"
+                    >
+                      {(activeTicket as any).created_by_user?.name ||
+                        (activeTicket.createdby
+                          ? `User #${activeTicket.createdby}`
+                          : 'System')}
+                    </Typography>
+                  </Box>
                   {activeTicket.secondary_source_code && (
                     <Box className="col-span-1 md:col-span-2">
                       <span className="text-gray-400 uppercase tracking-wider text-[10px] font-bold block">
@@ -820,6 +834,7 @@ const ManageAssetMaintenance: React.FC<ManageAssetMaintenanceProps> = ({
                       <UserSelect
                         name="assigned_technician"
                         label="Technician"
+                        roleName="Cooler Technician,Area Sales Supervisor"
                         value={
                           assignedTechId ? Number(assignedTechId) : undefined
                         }
@@ -1242,7 +1257,7 @@ const ManageAssetMaintenance: React.FC<ManageAssetMaintenanceProps> = ({
                                   !workshopReturnInfo?.standby_returned &&
                                   Boolean(
                                     workshopReturnInfo.from_customer_id ||
-                                    originalOutlet?.id
+                                      originalOutlet?.id
                                   ) && (
                                     <Button
                                       type="button"
@@ -1376,6 +1391,7 @@ const ManageAssetMaintenance: React.FC<ManageAssetMaintenanceProps> = ({
                 <UserSelect
                   name="technician_id"
                   label="Technician"
+                  roleName="Cooler Technician,Area Sales Supervisor"
                   formik={formik}
                 />
 

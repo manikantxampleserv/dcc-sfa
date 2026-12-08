@@ -6,6 +6,7 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  MenuItem,
   Skeleton,
 } from '@mui/material';
 import {
@@ -17,6 +18,7 @@ import { usePermission } from 'hooks/usePermission';
 import { Activity, Battery, MapPin, Navigation, Users } from 'lucide-react';
 import React, { useState } from 'react';
 import Button from 'shared/Button';
+import Select from 'shared/Select';
 import StatsCard from 'shared/StatsCard';
 import { formatDateTime } from 'utils/dateUtils';
 import toastService from 'utils/toast';
@@ -24,6 +26,7 @@ import LocationDetail from './LocationDetail';
 import LocationTestGPS from './LocationTestGPS';
 
 const RepLocationTracking: React.FC = () => {
+  const [userFilter, setUserFilter] = useState('all');
   const [testDialogOpen, setTestDialogOpen] = useState(false);
   const [detailDrawerOpen, setDetailDrawerOpen] = useState(false);
   const [selectedRep, setSelectedRep] = useState<any>(null);
@@ -43,18 +46,33 @@ const RepLocationTracking: React.FC = () => {
       enabled: isRead,
     });
   const { data: trackingData, isLoading: isLoadingTracking } =
-    useGPSTrackingData({ user_id: undefined }, { enabled: isRead });
+    useGPSTrackingData(
+      {
+        user_id: userFilter === 'all' ? undefined : Number(userFilter),
+      },
+      { enabled: isRead }
+    );
 
   const createGPSLog = useCreateGPSLog();
 
-  const realTimeGPS = realTimeData?.gps_data || [];
+  const allRealTimeGPS = realTimeData?.gps_data || [];
+  const realTimeGPS =
+    userFilter === 'all'
+      ? allRealTimeGPS
+      : allRealTimeGPS.filter(rep => rep.user_id === Number(userFilter));
   const historicalLogs = trackingData?.data?.gps_logs || [];
 
   const activeReps = realTimeGPS.filter(rep => rep.latitude && rep.longitude);
-  const summary = realTimeData?.summary || {
-    total_users: 0,
-    users_with_location: 0,
-    timestamp: new Date().toISOString(),
+  const summary = {
+    total_users:
+      userFilter === 'all'
+        ? (realTimeData?.summary.total_users ?? 0)
+        : realTimeGPS.length,
+    users_with_location:
+      userFilter === 'all'
+        ? (realTimeData?.summary.users_with_location ?? 0)
+        : activeReps.length,
+    timestamp: realTimeData?.summary.timestamp ?? new Date().toISOString(),
   };
 
   const isLoading = isLoadingRealTime || isLoadingTracking;
@@ -181,6 +199,26 @@ const RepLocationTracking: React.FC = () => {
             color="purple"
             isLoading={isLoading}
           />
+        </div>
+      )}
+
+      {isRead && (
+        <div className="flex justify-end">
+          <Select
+            value={userFilter}
+            onChange={event => setUserFilter(event.target.value)}
+            className="!w-64"
+            placeholder="Filter by User"
+            disableClearable
+          >
+            <MenuItem value="all">All Users</MenuItem>
+            {allRealTimeGPS.map(rep => (
+              <MenuItem key={rep.user_id} value={String(rep.user_id)}>
+                {rep.user_name}
+                {rep.employee_id ? ` (${rep.employee_id})` : ''}
+              </MenuItem>
+            ))}
+          </Select>
         </div>
       )}
 

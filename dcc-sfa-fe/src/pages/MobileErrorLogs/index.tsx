@@ -229,16 +229,19 @@ const MobileErrorLogs: React.FC = () => {
               />
               <Select
                 value={errorType}
-                setValue={setErrorType}
+                setValue={value => {
+                  setErrorType(value || 'ALL');
+                  setPage(1);
+                }}
                 placeholder="Error Type"
                 className="!w-50"
               >
                 <MenuItem value="ALL">All Types</MenuItem>
-                <MenuItem value="Crash">Crash</MenuItem>
-                <MenuItem value="API Timeout">API Timeout</MenuItem>
-                <MenuItem value="Network">Network</MenuItem>
-                <MenuItem value="Sync Error">Sync Error</MenuItem>
-                <MenuItem value="Unknown">Unknown</MenuItem>
+                {(responseData?.error_types || []).map(type => (
+                  <MenuItem key={type} value={type}>
+                    {type}
+                  </MenuItem>
+                ))}
               </Select>
               <Box className="!w-64">
                 <UserSelect

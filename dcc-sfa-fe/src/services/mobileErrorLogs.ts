@@ -32,6 +32,7 @@ export interface MobileErrorLogData {
 export interface MobileErrorLogsResponse {
   success: boolean;
   data: MobileErrorLogData[];
+  error_types?: string[];
   stats?: {
     total_errors: number;
     today_errors: number;
@@ -46,9 +47,6 @@ export interface MobileErrorLogsResponse {
   };
 }
 
-/**
- * Fetch Mobile Error Logs Data
- */
 export const fetchMobileErrorLogs = async (
   filters?: MobileErrorLogFilters
 ): Promise<MobileErrorLogsResponse> => {
@@ -57,8 +55,10 @@ export const fetchMobileErrorLogs = async (
   if (filters?.limit) params.limit = filters.limit;
   if (filters?.search) params.search = filters.search;
   if (filters?.error_message) params.error_message = filters.error_message;
-  if (filters?.error_type && filters.error_type !== 'ALL') params.error_type = filters.error_type;
-  if (filters?.screen_name && filters.screen_name !== 'ALL') params.screen_name = filters.screen_name;
+  if (filters?.error_type && filters.error_type !== 'ALL')
+    params.error_type = filters.error_type;
+  if (filters?.screen_name && filters.screen_name !== 'ALL')
+    params.screen_name = filters.screen_name;
   if (filters?.device_info) params.device_info = filters.device_info;
   if (filters?.user_id) params.user_id = filters.user_id;
   if (filters?.is_synced !== undefined) params.is_synced = filters.is_synced;

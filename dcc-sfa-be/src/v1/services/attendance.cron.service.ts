@@ -228,6 +228,34 @@ export class AttendanceCronService {
     }
   }
 
+  static async performLoginHistoryCleanup() {
+    logger.info(
+      `Running login_history cleanup... Time: ${new Date().toISOString()}`
+    );
+    try {
+      const twoDaysAgo = new Date();
+      twoDaysAgo.setDate(twoDaysAgo.getDate() - 2);
+
+      const result = await prisma.login_history.deleteMany({
+        where: {
+          OR: [
+            { login_time: { lt: twoDaysAgo } },
+            {
+              login_time: null,
+              createdate: { lt: twoDaysAgo },
+            },
+          ],
+        },
+      });
+
+      logger.info(
+        `Login history cleanup completed. Deleted ${result.count} records.`
+      );
+    } catch (error) {
+      logger.error(`Login history cleanup error: ${error}`);
+    }
+  }
+
   static startRequestLogsCleanup() {
     AttendanceCronService.performRequestLogsCleanup().catch(error => {
       logger.error(`Initial request_logs cleanup error: ${error}`);
@@ -238,11 +266,15 @@ export class AttendanceCronService {
     AttendanceCronService.performMobileErrorLogsCleanup().catch(error => {
       logger.error(`Initial mobile_error_logs cleanup error: ${error}`);
     });
+    AttendanceCronService.performLoginHistoryCleanup().catch(error => {
+      logger.error(`Initial login_history cleanup error: ${error}`);
+    });
 
     cron.schedule('0 * * * *', async () => {
       await AttendanceCronService.performRequestLogsCleanup();
       await AttendanceCronService.performErrorLogsCleanup();
       await AttendanceCronService.performMobileErrorLogsCleanup();
+      await AttendanceCronService.performLoginHistoryCleanup();
     });
   }
 

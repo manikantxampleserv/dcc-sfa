@@ -15,6 +15,7 @@ import {
   type LoginHistory,
 } from 'hooks/useLoginHistory';
 import { usePermission } from 'hooks/usePermission';
+import { useUsersDropdown } from 'hooks/useUsers';
 import { History, TrendingUp } from 'lucide-react';
 import React, { useCallback, useState } from 'react';
 import { DeleteButton } from 'shared/ActionButton';
@@ -30,9 +31,15 @@ import { formatDeviceInfo } from 'utils/deviceUtils';
 const LoginHistoryPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [userFilter, setUserFilter] = useState('');
   const [page, setPage] = useState(1);
   const [limit] = useState(10);
   const { isDelete, isRead } = usePermission('login-history');
+  const {
+    data: usersResponse,
+    isLoading: isLoadingUsers,
+    error: usersError,
+  } = useUsersDropdown(undefined, { enabled: isRead });
 
   const {
     data: loginHistoryResponse,
@@ -43,6 +50,7 @@ const LoginHistoryPage: React.FC = () => {
       search,
       page,
       limit,
+      user_id: userFilter ? Number(userFilter) : undefined,
       login_status:
         statusFilter === 'all'
           ? undefined
@@ -94,6 +102,7 @@ const LoginHistoryPage: React.FC = () => {
     try {
       const filters = {
         search,
+        user_id: userFilter ? Number(userFilter) : undefined,
         login_status:
           statusFilter === 'all'
             ? undefined
@@ -109,7 +118,7 @@ const LoginHistoryPage: React.FC = () => {
     } catch (error) {
       console.error('Error exporting login history:', error);
     }
-  }, [exportToExcelMutation, search, statusFilter]);
+  }, [exportToExcelMutation, search, statusFilter, userFilter]);
 
   const loginHistoryColumns: TableColumn<LoginHistory>[] = [
     {
@@ -281,6 +290,11 @@ const LoginHistoryPage: React.FC = () => {
           Failed to load login history. Please try again.
         </Alert>
       )}
+      {usersError && (
+        <Alert severity="error" className="!mb-4">
+          Failed to load users for the filter.
+        </Alert>
+      )}
 
       <Table
         data={loginHistory}
@@ -299,13 +313,37 @@ const LoginHistoryPage: React.FC = () => {
                 />
                 <Select
                   value={statusFilter}
-                  onChange={e => setStatusFilter(e.target.value)}
+                  onChange={e => {
+                    setStatusFilter(e.target.value);
+                    setPage(1);
+                  }}
                   className="!w-40"
                   disableClearable
                 >
                   <MenuItem value="all">All Status</MenuItem>
                   <MenuItem value="active">Successful</MenuItem>
                   <MenuItem value="inactive">Failed</MenuItem>
+                </Select>
+                <Select
+                  value={userFilter || 'all'}
+                  onChange={event => {
+                    setUserFilter(
+                      event.target.value === 'all' ? '' : event.target.value
+                    );
+                    setPage(1);
+                  }}
+                  className="!w-64"
+                  placeholder="Filter by User"
+                  disableClearable
+                  loading={isLoadingUsers}
+                >
+                  <MenuItem value="all">All Users</MenuItem>
+                  {(usersResponse?.data || []).map(user => (
+                    <MenuItem key={user.id} value={String(user.id)}>
+                      {user.name}
+                      {user.code ? ` (${user.code})` : ''}
+                    </MenuItem>
+                  ))}
                 </Select>
               </div>
               <div className="flex gap-2 items-center">
@@ -343,8 +381,8 @@ const LoginHistoryPage: React.FC = () => {
         onPageChange={handlePageChange}
         isPermission={isRead}
         emptyMessage={
-          search
-            ? `No login history found matching "${search}"`
+          search || userFilter || statusFilter !== 'all'
+            ? 'No login history found matching the current filters.'
             : 'No login history found in the system'
         }
       />

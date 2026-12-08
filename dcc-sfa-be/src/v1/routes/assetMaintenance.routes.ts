@@ -183,4 +183,12 @@ router.delete(
   assetMaintenanceController.deleteAssetMaintenance
 );
 
+router.post(
+  '/asset-maint/close-all',
+  authenticateToken,
+  auditUpdate('asset_maintenance'),
+  requirePermission([{ module: 'maintenance', action: 'update' }]),
+  assetMaintenanceController.closeAllMaintenanceJobs
+);
+
 export default router;

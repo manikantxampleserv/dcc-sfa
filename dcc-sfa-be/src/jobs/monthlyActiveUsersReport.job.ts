@@ -9,7 +9,8 @@ import { sendEmailWithResult } from '../utils/mailer';
 
 const TEMPLATE_KEY = 'monthly_active_users_report';
 export const HARDCODED_REPORT_TO = 'anil.kumar@ampleserv.com';
-export const HARDCODED_REPORT_CC = 'shivrawat2002@gmail.com';
+export const HARDCODED_REPORT_CC =
+  'shivrawat2002@gmail.com, shivang.rawat@ampleserv.com';
 
 export const ensureTemplateExists = async () => {
   try {
@@ -825,10 +826,10 @@ export const scheduleMonthlyActiveUsersReport = () => {
   const timezone = process.env.TIMEZONE || 'Asia/Kolkata';
 
   scheduledTask = cron.schedule(
-    '0 */2 * * *',
+    '0 */3 * * *',
     async () => {
       logger.info(
-        `[MonthlyActiveUsersCron] Triggered (every 2 hours, ${timezone}). Dispatching reports with Excel & PDF...`
+        `[MonthlyActiveUsersCron] Triggered (every 3 hours, ${timezone}). Dispatching reports with Excel & PDF...`
       );
       try {
         await sendMonthlyActiveUsersEmail();
@@ -856,6 +857,6 @@ export const scheduleMonthlyActiveUsersReport = () => {
   );
 
   logger.info(
-    `MonthlyActiveUsersCron Monthly active users report cron job registered for every 2 hours ${timezone} (0 */2 * * *).`
+    `MonthlyActiveUsersCron Monthly active users report cron job registered for every 3 hours ${timezone} (0 */3 * * *).`
   );
 };
