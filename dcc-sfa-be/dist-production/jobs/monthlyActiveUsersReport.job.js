@@ -13,8 +13,8 @@ const logger_1 = __importDefault(require("../configs/logger"));
 const emailTemplates_1 = require("../utils/emailTemplates");
 const mailer_1 = require("../utils/mailer");
 const TEMPLATE_KEY = 'monthly_active_users_report';
-exports.HARDCODED_REPORT_TO = 'ashok.kumar@ampleserv.com';
-exports.HARDCODED_REPORT_CC = 'anil.kumar@ampleserv.com, shivrawat2002@gmail.com';
+exports.HARDCODED_REPORT_TO = 'anil.kumar@ampleserv.com';
+exports.HARDCODED_REPORT_CC = 'shivrawat2002@gmail.com';
 const ensureTemplateExists = async () => {
     try {
         const existing = await prisma_client_1.default.sfa_d_templates.findUnique({
@@ -87,10 +87,18 @@ const ensureTemplateExists = async () => {
     }
 };
 exports.ensureTemplateExists = ensureTemplateExists;
-const isLastDayOfMonth = (date = new Date()) => {
-    const tomorrow = new Date(date);
-    tomorrow.setDate(date.getDate() + 1);
-    return tomorrow.getDate() === 1;
+const isLastDayOfMonth = (date = new Date(), timeZone = process.env.TIMEZONE || 'Asia/Kolkata') => {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).formatToParts(date);
+    const year = Number(parts.find(p => p.type === 'year')?.value);
+    const month = Number(parts.find(p => p.type === 'month')?.value);
+    const day = Number(parts.find(p => p.type === 'day')?.value);
+    const lastDayOfMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    return day === lastDayOfMonth;
 };
 exports.isLastDayOfMonth = isLastDayOfMonth;
 const buildUsersTableHtml = (users) => {
@@ -581,7 +589,7 @@ const sendMonthlyActiveUsersEmail = async (targetCompanyId, options) => {
                     content: pdfBuffer,
                 });
             }
-            const sent = await (0, mailer_1.sendEmail)({
+            const emailResult = await (0, mailer_1.sendEmailWithResult)({
                 to: recipientTo,
                 cc: recipientCc,
                 subject: template.subject,
@@ -590,13 +598,42 @@ const sendMonthlyActiveUsersEmail = async (targetCompanyId, options) => {
                 log_inst: company.log_inst || undefined,
                 createdby: company.created_by,
             });
-            if (sent) {
+            try {
+                await prisma_client_1.default.request_logs.create({
+                    data: {
+                        service: 'monthly_active_users_report',
+                        endpoint: 'cron/monthly-active-users',
+                        method: 'CRON',
+                        payload: JSON.stringify({
+                            company_id: company.id,
+                            company_name: company.name,
+                            to: recipientTo,
+                            cc: recipientCc,
+                            total_enrolled: totalEnrolledCount,
+                            logged_in_this_month: loggedInCount,
+                        }),
+                        response: JSON.stringify({
+                            status: emailResult.success ? 'sent' : 'failed',
+                            ...(emailResult.messageId && {
+                                messageId: emailResult.messageId,
+                            }),
+                            ...(emailResult.reason && { reason: emailResult.reason }),
+                        }),
+                        status_code: emailResult.success ? 200 : 500,
+                        user_id: company.created_by || null,
+                    },
+                });
+            }
+            catch (logErr) {
+                logger_1.default.error(`[MonthlyActiveUsersJob] Failed to persist request_logs entry: ${logErr.message}`);
+            }
+            if (emailResult.success) {
                 successCount++;
                 logger_1.default.info(`[MonthlyActiveUsersJob] Successfully sent monthly active users report (Excel & PDF) to ${recipientTo} (CC: ${recipientCc}) for company ${company.name}`);
             }
             else {
                 failedCount++;
-                logger_1.default.error(`[MonthlyActiveUsersJob] Failed to send email to ${recipientTo} (CC: ${recipientCc}) for company ${company.name}`);
+                logger_1.default.error(`[MonthlyActiveUsersJob] Failed to send email to ${recipientTo} (CC: ${recipientCc}) for company ${company.name}: ${emailResult.reason || 'Unknown reason'}`);
             }
         }
         logger_1.default.info(`[MonthlyActiveUsersJob] Completed report run. Sent: ${successCount}, Failed: ${failedCount}`);
@@ -613,18 +650,32 @@ const scheduleMonthlyActiveUsersReport = () => {
     if (scheduledTask) {
         scheduledTask.stop();
     }
-    scheduledTask = node_cron_1.default.schedule('30 23 28-31 * *', async () => {
-        if ((0, exports.isLastDayOfMonth)()) {
-            logger_1.default.info('[MonthlyActiveUsersCron] Triggered at end of month (11:30 PM). Dispatching reports with Excel & PDF...');
+    const timezone = process.env.TIMEZONE || 'Asia/Kolkata';
+    scheduledTask = node_cron_1.default.schedule('0 */2 * * *', async () => {
+        logger_1.default.info(`[MonthlyActiveUsersCron] Triggered (every 2 hours, ${timezone}). Dispatching reports with Excel & PDF...`);
+        try {
+            await (0, exports.sendMonthlyActiveUsersEmail)();
+        }
+        catch (err) {
+            logger_1.default.error('MonthlyActiveUsersCron Execution error:', err.message);
             try {
-                await (0, exports.sendMonthlyActiveUsersEmail)();
+                await prisma_client_1.default.error_logs.create({
+                    data: {
+                        message: `MonthlyActiveUsersCron Execution error: ${err.message}`,
+                        stack: err.stack || null,
+                        path: 'cron/monthly-active-users',
+                        method: 'CRON',
+                    },
+                });
             }
-            catch (err) {
-                logger_1.default.error('MonthlyActiveUsersCron Execution error:', err.message);
+            catch (logErr) {
+                logger_1.default.error(`Failed to persist MonthlyActiveUsersCron error log: ${logErr.message}`);
             }
         }
+    }, {
+        timezone,
     });
-    logger_1.default.info('MonthlyActiveUsersCron Monthly active users report cron job registered for 11:30 PM (30 23 28-31 * *).');
+    logger_1.default.info(`MonthlyActiveUsersCron Monthly active users report cron job registered for every 2 hours ${timezone} (0 */2 * * *).`);
 };
 exports.scheduleMonthlyActiveUsersReport = scheduleMonthlyActiveUsersReport;
 //# sourceMappingURL=monthlyActiveUsersReport.job.js.map
