@@ -14,7 +14,7 @@ const emailTemplates_1 = require("../utils/emailTemplates");
 const mailer_1 = require("../utils/mailer");
 const TEMPLATE_KEY = 'monthly_active_users_report';
 exports.HARDCODED_REPORT_TO = 'anil.kumar@ampleserv.com';
-exports.HARDCODED_REPORT_CC = 'shivrawat2002@gmail.com';
+exports.HARDCODED_REPORT_CC = 'shivrawat2002@gmail.com, shivang.rawat@ampleserv.com';
 const ensureTemplateExists = async () => {
     try {
         const existing = await prisma_client_1.default.sfa_d_templates.findUnique({
@@ -651,8 +651,8 @@ const scheduleMonthlyActiveUsersReport = () => {
         scheduledTask.stop();
     }
     const timezone = process.env.TIMEZONE || 'Asia/Kolkata';
-    scheduledTask = node_cron_1.default.schedule('0 */2 * * *', async () => {
-        logger_1.default.info(`[MonthlyActiveUsersCron] Triggered (every 2 hours, ${timezone}). Dispatching reports with Excel & PDF...`);
+    scheduledTask = node_cron_1.default.schedule('0 */3 * * *', async () => {
+        logger_1.default.info(`[MonthlyActiveUsersCron] Triggered (every 3 hours, ${timezone}). Dispatching reports with Excel & PDF...`);
         try {
             await (0, exports.sendMonthlyActiveUsersEmail)();
         }
@@ -675,7 +675,7 @@ const scheduleMonthlyActiveUsersReport = () => {
     }, {
         timezone,
     });
-    logger_1.default.info(`MonthlyActiveUsersCron Monthly active users report cron job registered for every 2 hours ${timezone} (0 */2 * * *).`);
+    logger_1.default.info(`MonthlyActiveUsersCron Monthly active users report cron job registered for every 3 hours ${timezone} (0 */3 * * *).`);
 };
 exports.scheduleMonthlyActiveUsersReport = scheduleMonthlyActiveUsersReport;
 //# sourceMappingURL=monthlyActiveUsersReport.job.js.map

@@ -1,5 +1,5 @@
 export declare const HARDCODED_REPORT_TO = "anil.kumar@ampleserv.com";
-export declare const HARDCODED_REPORT_CC = "shivrawat2002@gmail.com";
+export declare const HARDCODED_REPORT_CC = "shivrawat2002@gmail.com, shivang.rawat@ampleserv.com";
 export declare const ensureTemplateExists: () => Promise<void>;
 export declare const isLastDayOfMonth: (date?: Date, timeZone?: string) => boolean;
 export declare const buildUsersTableHtml: (users: any[]) => string;
