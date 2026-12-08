@@ -825,35 +825,29 @@ export const scheduleMonthlyActiveUsersReport = () => {
   const timezone = process.env.TIMEZONE || 'Asia/Kolkata';
 
   scheduledTask = cron.schedule(
-    '30 23 28-31 * *',
+    '0 */2 * * *',
     async () => {
-      if (isLastDayOfMonth(new Date(), timezone)) {
-        logger.info(
-          `[MonthlyActiveUsersCron] Triggered at end of month (11:30 PM ${timezone}). Dispatching reports with Excel & PDF...`
-        );
+      logger.info(
+        `[MonthlyActiveUsersCron] Triggered (every 2 hours, ${timezone}). Dispatching reports with Excel & PDF...`
+      );
+      try {
+        await sendMonthlyActiveUsersEmail();
+      } catch (err: any) {
+        logger.error('MonthlyActiveUsersCron Execution error:', err.message);
         try {
-          await sendMonthlyActiveUsersEmail();
-        } catch (err: any) {
-          logger.error('MonthlyActiveUsersCron Execution error:', err.message);
-          try {
-            await prisma.error_logs.create({
-              data: {
-                message: `MonthlyActiveUsersCron Execution error: ${err.message}`,
-                stack: err.stack || null,
-                path: 'cron/monthly-active-users',
-                method: 'CRON',
-              },
-            });
-          } catch (logErr: any) {
-            logger.error(
-              `Failed to persist MonthlyActiveUsersCron error log: ${logErr.message}`
-            );
-          }
+          await prisma.error_logs.create({
+            data: {
+              message: `MonthlyActiveUsersCron Execution error: ${err.message}`,
+              stack: err.stack || null,
+              path: 'cron/monthly-active-users',
+              method: 'CRON',
+            },
+          });
+        } catch (logErr: any) {
+          logger.error(
+            `Failed to persist MonthlyActiveUsersCron error log: ${logErr.message}`
+          );
         }
-      } else {
-        logger.info(
-          `[MonthlyActiveUsersCron] Checked at 11:30 PM ${timezone} — not last day of month, skipping.`
-        );
       }
     },
     {
@@ -862,6 +856,6 @@ export const scheduleMonthlyActiveUsersReport = () => {
   );
 
   logger.info(
-    `MonthlyActiveUsersCron Monthly active users report cron job registered for 11:30 PM ${timezone} (30 23 28-31 * *).`
+    `MonthlyActiveUsersCron Monthly active users report cron job registered for every 2 hours ${timezone} (0 */2 * * *).`
   );
 };
