@@ -83,11 +83,14 @@ const createTransporter = (config) => {
     return nodemailer_1.default.createTransport({
         host: config.host,
         port: config.port,
-        secure: false,
+        secure: config.port === 465,
         auth: {
             user: config.username,
             pass: config.password,
         },
+        connectionTimeout: 15000,
+        greetingTimeout: 15000,
+        socketTimeout: 20000,
         tls: {
             rejectUnauthorized: false,
         },
