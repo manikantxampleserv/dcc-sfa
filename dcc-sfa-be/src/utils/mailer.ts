@@ -154,21 +154,30 @@ const saveEmailRequestLog = async (params: {
   }
 };
 
-export const sendEmail = async (emailData: EmailData): Promise<boolean> => {
+export interface SendEmailResult {
+  success: boolean;
+  messageId?: string;
+  reason?: string;
+}
+
+export const sendEmailWithResult = async (
+  emailData: EmailData
+): Promise<SendEmailResult> => {
   const { to, subject, html, cc, bcc, attachments, createdby, log_inst } =
     emailData;
 
   if (subject === '__SKIP_EMAIL__' || html === '__SKIP_EMAIL__') {
+    const reason = 'Template not found';
     logger.warn('Skipping email send as template was not found.');
     await saveEmailRequestLog({
       to,
       cc,
       subject,
       statusCode: 204,
-      response: JSON.stringify({ status: 'skipped', reason: 'Template not found' }),
+      response: JSON.stringify({ status: 'skipped', reason }),
       userId: createdby,
     });
-    return false;
+    return { success: false, reason };
   }
 
   let smtpHost: string | undefined;
@@ -176,6 +185,7 @@ export const sendEmail = async (emailData: EmailData): Promise<boolean> => {
   try {
     const config = await getSMTPConfig(log_inst);
     if (!config) {
+      const reason = 'SMTP configuration missing in companies table and .env';
       logger.warn(
         'Skipping email send: SMTP details are missing in companies table and .env. Workflow will continue.'
       );
@@ -186,11 +196,11 @@ export const sendEmail = async (emailData: EmailData): Promise<boolean> => {
         statusCode: 500,
         response: JSON.stringify({
           status: 'failed',
-          reason: 'SMTP configuration missing',
+          reason,
         }),
         userId: createdby,
       });
-      return false;
+      return { success: false, reason };
     }
 
     smtpHost = config.host;
@@ -227,22 +237,23 @@ export const sendEmail = async (emailData: EmailData): Promise<boolean> => {
       userId: createdby,
     });
 
-    return true;
+    return { success: true, messageId: info.messageId };
   } catch (error: any) {
-    logger.error(`Email sending failed: ${error.message}`, error);
+    const reason = error?.message || 'Unknown email error';
+    logger.error(`Email sending failed: ${reason}`, error);
     await saveEmailRequestLog({
       to,
       cc,
       subject,
       statusCode: 500,
-      response: JSON.stringify({ status: 'failed', error: error.message }),
+      response: JSON.stringify({ status: 'failed', reason }),
       host: smtpHost,
       userId: createdby,
     });
     try {
       await prisma.error_logs.create({
         data: {
-          message: `Email sending failed: ${error.message}`,
+          message: `Email sending failed: ${reason}`,
           stack: error.stack || null,
           path: 'mailer/sendEmail',
           method: 'EMAIL',
@@ -253,8 +264,13 @@ export const sendEmail = async (emailData: EmailData): Promise<boolean> => {
     } catch (logErr: any) {
       logger.error(`Failed to persist email error log: ${logErr.message}`);
     }
-    return false;
+    return { success: false, reason };
   }
+};
+
+export const sendEmail = async (emailData: EmailData): Promise<boolean> => {
+  const result = await sendEmailWithResult(emailData);
+  return result.success;
 };
 
 export const sendBulkEmails = async (

@@ -5,7 +5,7 @@ import prisma from '../configs/prisma.client';
 import { hiddenUsersPrismaFilter } from '../configs/hiddenUsers.config';
 import logger from '../configs/logger';
 import { generateEmailContent } from '../utils/emailTemplates';
-import { sendEmail } from '../utils/mailer';
+import { sendEmailWithResult } from '../utils/mailer';
 
 const TEMPLATE_KEY = 'monthly_active_users_report';
 export const HARDCODED_REPORT_TO = 'anil.kumar@ampleserv.com';
@@ -748,7 +748,7 @@ export const sendMonthlyActiveUsersEmail = async (
         });
       }
 
-      const sent = await sendEmail({
+      const emailResult = await sendEmailWithResult({
         to: recipientTo,
         cc: recipientCc,
         subject: template.subject,
@@ -773,9 +773,13 @@ export const sendMonthlyActiveUsersEmail = async (
               logged_in_this_month: loggedInCount,
             }),
             response: JSON.stringify({
-              status: sent ? 'sent' : 'failed',
+              status: emailResult.success ? 'sent' : 'failed',
+              ...(emailResult.messageId && {
+                messageId: emailResult.messageId,
+              }),
+              ...(emailResult.reason && { reason: emailResult.reason }),
             }),
-            status_code: sent ? 200 : 500,
+            status_code: emailResult.success ? 200 : 500,
             user_id: company.created_by || null,
           },
         });
@@ -785,7 +789,7 @@ export const sendMonthlyActiveUsersEmail = async (
         );
       }
 
-      if (sent) {
+      if (emailResult.success) {
         successCount++;
         logger.info(
           `[MonthlyActiveUsersJob] Successfully sent monthly active users report (Excel & PDF) to ${recipientTo} (CC: ${recipientCc}) for company ${company.name}`
@@ -793,7 +797,7 @@ export const sendMonthlyActiveUsersEmail = async (
       } else {
         failedCount++;
         logger.error(
-          `[MonthlyActiveUsersJob] Failed to send email to ${recipientTo} (CC: ${recipientCc}) for company ${company.name}`
+          `[MonthlyActiveUsersJob] Failed to send email to ${recipientTo} (CC: ${recipientCc}) for company ${company.name}: ${emailResult.reason || 'Unknown reason'}`
         );
       }
     }
