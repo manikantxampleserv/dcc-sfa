@@ -292,6 +292,28 @@ const menuItems: MenuItem[] = [
         ],
       },
       {
+        id: 'sales-commission-setup',
+        label: 'Sales Commission Setup',
+        icon: MdSettings,
+        children: [
+          {
+            id: 'commission-settings',
+            label: 'Commission Settings',
+            href: '/masters/commission-settings',
+          },
+          {
+            id: 'commission-campaigns',
+            label: 'Commission Campaigns',
+            href: '/masters/commission-campaigns',
+          },
+          {
+            id: 'commission-roles',
+            label: 'Roles & Supervisors',
+            href: '/masters/commission-roles',
+          },
+        ],
+      },
+      {
         id: 'feedback-engagement',
         label: 'Feedback & Engagement',
         icon: MdAssignment,
@@ -422,6 +444,23 @@ const menuItems: MenuItem[] = [
           },
         ],
       },
+      {
+        id: 'sales-commission-trx',
+        label: 'Sales Commission',
+        icon: MdTrendingUp,
+        children: [
+          {
+            id: 'commission-route-targets',
+            label: 'Route Targets',
+            href: '/transactions/commission-targets',
+          },
+          {
+            id: 'commission-run',
+            label: 'Commission Run',
+            href: '/transactions/commission-run',
+          },
+        ],
+      },
     ],
   },
   {
@@ -547,6 +586,30 @@ const menuItems: MenuItem[] = [
         label: 'Credit Memo Report',
         icon: MdReceipt,
         href: '/reports/credit-memo',
+      },
+      {
+        id: 'commission-route-performance',
+        label: 'Commission: Route Performance',
+        icon: MdTrendingUp,
+        href: '/reports/commission-route-performance',
+      },
+      {
+        id: 'commission-salesman-payout',
+        label: 'Commission: Salesman Payout',
+        icon: MdAssessment,
+        href: '/reports/commission-salesman-payout',
+      },
+      {
+        id: 'commission-supervisor-report',
+        label: 'Commission: Supervisor Report',
+        icon: MdAssessment,
+        href: '/reports/commission-supervisor-report',
+      },
+      {
+        id: 'commission-summary-report',
+        label: 'Commission: Summary',
+        icon: MdBarChart,
+        href: '/reports/commission-summary',
       },
     ],
   },

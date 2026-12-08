@@ -63,6 +63,15 @@ import RoutesManagement from 'pages/masters/Routes';
 import RouteDetail from 'pages/masters/Routes/RouteDetail';
 import RouteTypesManagement from 'pages/masters/RouteTypes';
 import SalesBonusRulesManagement from 'pages/masters/SalesBonusRules';
+import CommissionSettingsPage from 'pages/masters/CommissionSettings';
+import CommissionCampaignsPage from 'pages/masters/CommissionCampaigns';
+import CommissionRolesPage from 'pages/masters/CommissionRoles';
+import CommissionRouteTargetsPage from 'pages/transactions/CommissionRouteTargets';
+import CommissionRunPage from 'pages/transactions/CommissionRun';
+import CommissionRoutePerformancePage from 'pages/reports/CommissionRoutePerformance';
+import CommissionSalesmanPayoutPage from 'pages/reports/CommissionSalesmanPayout';
+import CommissionSupervisorReportPage from 'pages/reports/CommissionSupervisorReport';
+import CommissionSummaryReportPage from 'pages/reports/CommissionSummaryReport';
 import SalesTargetGroupsManagement from 'pages/masters/SalesTargetGroups';
 import SalesTargetsManagement from 'pages/masters/SalesTargets';
 import StockMovementsManagement from 'pages/masters/StockMovements';
@@ -1261,6 +1270,42 @@ const router = createBrowserRouter(
         {
           path: '/settings/mobile-error-logs',
           element: <MobileErrorLogs />,
+        },
+        {
+          path: '/masters/commission-settings',
+          element: <CommissionSettingsPage />,
+        },
+        {
+          path: '/masters/commission-campaigns',
+          element: <CommissionCampaignsPage />,
+        },
+        {
+          path: '/masters/commission-roles',
+          element: <CommissionRolesPage />,
+        },
+        {
+          path: '/transactions/commission-targets',
+          element: <CommissionRouteTargetsPage />,
+        },
+        {
+          path: '/transactions/commission-run',
+          element: <CommissionRunPage />,
+        },
+        {
+          path: '/reports/commission-route-performance',
+          element: <CommissionRoutePerformancePage />,
+        },
+        {
+          path: '/reports/commission-salesman-payout',
+          element: <CommissionSalesmanPayoutPage />,
+        },
+        {
+          path: '/reports/commission-supervisor-report',
+          element: <CommissionSupervisorReportPage />,
+        },
+        {
+          path: '/reports/commission-summary',
+          element: <CommissionSummaryReportPage />,
         },
         {
           path: '/profile',

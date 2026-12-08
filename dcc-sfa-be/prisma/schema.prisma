@@ -3626,3 +3626,84 @@ model system_enums {
   updatedate DateTime @default(now()) @updatedAt
   updatedby  Int?
 }
+
+model commission_settings {
+  id                    Int       @id @default(autoincrement())
+  effective_month       String    @db.NVarChar(7)
+  status                String    @default("Draft") @db.NVarChar(20)
+  floor_pct             Decimal   @default(0.5) @db.Decimal(6, 4)
+  cap_pct               Decimal   @default(1.2) @db.Decimal(6, 4)
+  max_payout_pct        Decimal   @default(1.2) @db.Decimal(6, 4)
+  def_outlet_cap_mode   String    @default("Show only") @db.NVarChar(20)
+  def_outlet_cap_pct    Decimal   @default(0.3) @db.Decimal(6, 4)
+  recon_excl_mode       String    @default("On") @db.NVarChar(20)
+  campaign_overlap_mode String    @default("Multiply") @db.NVarChar(20)
+  rates_json            String    @db.NVarChar(Max)
+  role_weights_json     String    @db.NVarChar(Max)
+  season_json           String?   @db.NVarChar(Max)
+  notes                 String?   @db.NVarChar(500)
+  approved_by           Int?
+  approved_at           DateTime? @db.DateTime
+  is_active             String    @default("Y") @db.Char(1)
+  createdate            DateTime  @default(now()) @db.DateTime
+  createdby             Int
+  updatedate            DateTime? @db.DateTime
+  updatedby             Int?
+
+  @@index([effective_month, status], map: "IX_commission_settings_month_status")
+}
+
+model commission_campaigns {
+  id                    Int       @id @default(autoincrement())
+  name                  String    @db.NVarChar(255)
+  effective_month       String    @db.NVarChar(7)
+  end_month             String?   @db.NVarChar(7)
+  status                String    @default("Draft") @db.NVarChar(20)
+  target_groups         String    @default("All") @db.NVarChar(Max)
+  scope_where           String    @default("All") @db.NVarChar(Max)
+  min_achievement       Decimal   @default(1.0) @db.Decimal(6, 4)
+  multiplier            Decimal   @default(1.25) @db.Decimal(6, 4)
+  scope_type            String    @default("line") @db.NVarChar(20)
+  applies_to_supervisor Boolean   @default(true)
+  notes                 String?   @db.NVarChar(500)
+  is_active             String    @default("Y") @db.Char(1)
+  createdate            DateTime  @default(now()) @db.DateTime
+  createdby             Int
+  updatedate            DateTime? @db.DateTime
+  updatedby             Int?
+
+  @@index([effective_month, status], map: "IX_commission_campaigns_month_status")
+}
+
+model commission_route_targets {
+  id                      Int       @id @default(autoincrement())
+  month                   String    @db.NVarChar(7)
+  route_id                Int
+  product_target_group_id Int
+  target_qty              Decimal   @default(0) @db.Decimal(18, 2)
+  is_active               String    @default("Y") @db.Char(1)
+  createdate              DateTime  @default(now()) @db.DateTime
+  createdby               Int
+  updatedate              DateTime? @db.DateTime
+  updatedby               Int?
+
+  @@unique([month, route_id, product_target_group_id], map: "UQ_commission_route_targets_month_route_tg")
+  @@index([month], map: "IX_commission_route_targets_month")
+}
+
+model commission_runs {
+  id            Int       @id @default(autoincrement())
+  month         String    @unique(map: "UQ_commission_runs_month") @db.NVarChar(7)
+  status        String    @default("Draft") @db.NVarChar(20)
+  config_json   String    @db.NVarChar(Max)
+  result_json   String    @db.NVarChar(Max)
+  calculated_by Int?
+  calculated_at DateTime? @db.DateTime
+  approved_by   Int?
+  approved_at   DateTime? @db.DateTime
+  is_active     String    @default("Y") @db.Char(1)
+  createdate    DateTime  @default(now()) @db.DateTime
+  createdby     Int
+  updatedate    DateTime? @db.DateTime
+  updatedby     Int?
+}
