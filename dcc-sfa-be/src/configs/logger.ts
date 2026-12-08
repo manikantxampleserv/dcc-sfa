@@ -1,9 +1,16 @@
+import fs from 'fs';
+import path from 'path';
 import {
   createLogger,
   format,
   transports,
   Logger as WinstonLogger,
 } from 'winston';
+
+const logsDir = path.resolve(process.cwd(), 'logs');
+if (!fs.existsSync(logsDir)) {
+  fs.mkdirSync(logsDir, { recursive: true });
+}
 
 export interface CustomLogger extends WinstonLogger {
   success: (message: string) => void;
@@ -21,10 +28,14 @@ const RESET = '\x1b[0m';
 
 const { combine, timestamp, printf, errors } = format;
 
-const logFormat = printf(({ level, message, stack }) => {
+const consoleFormat = printf(({ level, message, stack }) => {
   const color = COLORS[level] || COLORS.default;
   const coloredLevel = `${color}[${level}] ${stack || message}${RESET}`;
   return `${coloredLevel}`;
+});
+
+const fileFormat = printf(({ level, message, timestamp: ts, stack }) => {
+  return `${ts} [${level}] ${stack || message}`;
 });
 
 const customLevels = {
@@ -49,10 +60,26 @@ const logger: CustomLogger = createLogger({
   level: process.env.NODE_ENV === 'production' ? 'info' : 'debug',
   format: combine(
     timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
-    errors({ stack: true }),
-    logFormat
+    errors({ stack: true })
   ),
-  transports: [new transports.Console()],
+  transports: [
+    new transports.Console({
+      format: consoleFormat,
+    }),
+    new transports.File({
+      filename: path.join(logsDir, 'combined.log'),
+      format: fileFormat,
+      maxsize: 10 * 1024 * 1024,
+      maxFiles: 5,
+    }),
+    new transports.File({
+      filename: path.join(logsDir, 'error.log'),
+      level: 'error',
+      format: fileFormat,
+      maxsize: 10 * 1024 * 1024,
+      maxFiles: 5,
+    }),
+  ],
   exitOnError: false,
 }) as CustomLogger;
 

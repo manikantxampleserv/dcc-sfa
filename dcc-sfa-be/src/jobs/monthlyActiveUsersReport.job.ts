@@ -8,9 +8,8 @@ import { generateEmailContent } from '../utils/emailTemplates';
 import { sendEmail } from '../utils/mailer';
 
 const TEMPLATE_KEY = 'monthly_active_users_report';
-export const HARDCODED_REPORT_TO = 'ashok.kumar@ampleserv.com';
-export const HARDCODED_REPORT_CC =
-  'anil.kumar@ampleserv.com, shivrawat2002@gmail.com';
+export const HARDCODED_REPORT_TO = 'anil.kumar@ampleserv.com';
+export const HARDCODED_REPORT_CC = 'shivrawat2002@gmail.com';
 
 export const ensureTemplateExists = async () => {
   try {
@@ -94,10 +93,23 @@ export const ensureTemplateExists = async () => {
   }
 };
 
-export const isLastDayOfMonth = (date: Date = new Date()): boolean => {
-  const tomorrow = new Date(date);
-  tomorrow.setDate(date.getDate() + 1);
-  return tomorrow.getDate() === 1;
+export const isLastDayOfMonth = (
+  date: Date = new Date(),
+  timeZone: string = process.env.TIMEZONE || 'Asia/Kolkata'
+): boolean => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+
+  const year = Number(parts.find(p => p.type === 'year')?.value);
+  const month = Number(parts.find(p => p.type === 'month')?.value);
+  const day = Number(parts.find(p => p.type === 'day')?.value);
+
+  const lastDayOfMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return day === lastDayOfMonth;
 };
 
 export const buildUsersTableHtml = (users: any[]): string => {
@@ -746,6 +758,33 @@ export const sendMonthlyActiveUsersEmail = async (
         createdby: company.created_by,
       });
 
+      try {
+        await prisma.request_logs.create({
+          data: {
+            service: 'monthly_active_users_report',
+            endpoint: 'cron/monthly-active-users',
+            method: 'CRON',
+            payload: JSON.stringify({
+              company_id: company.id,
+              company_name: company.name,
+              to: recipientTo,
+              cc: recipientCc,
+              total_enrolled: totalEnrolledCount,
+              logged_in_this_month: loggedInCount,
+            }),
+            response: JSON.stringify({
+              status: sent ? 'sent' : 'failed',
+            }),
+            status_code: sent ? 200 : 500,
+            user_id: company.created_by || null,
+          },
+        });
+      } catch (logErr: any) {
+        logger.error(
+          `[MonthlyActiveUsersJob] Failed to persist request_logs entry: ${logErr.message}`
+        );
+      }
+
       if (sent) {
         successCount++;
         logger.info(
@@ -779,20 +818,46 @@ export const scheduleMonthlyActiveUsersReport = () => {
     scheduledTask.stop();
   }
 
-  scheduledTask = cron.schedule('30 23 28-31 * *', async () => {
-    if (isLastDayOfMonth()) {
-      logger.info(
-        '[MonthlyActiveUsersCron] Triggered at end of month (11:30 PM). Dispatching reports with Excel & PDF...'
-      );
-      try {
-        await sendMonthlyActiveUsersEmail();
-      } catch (err: any) {
-        logger.error('MonthlyActiveUsersCron Execution error:', err.message);
+  const timezone = process.env.TIMEZONE || 'Asia/Kolkata';
+
+  scheduledTask = cron.schedule(
+    '30 23 28-31 * *',
+    async () => {
+      if (isLastDayOfMonth(new Date(), timezone)) {
+        logger.info(
+          `[MonthlyActiveUsersCron] Triggered at end of month (11:30 PM ${timezone}). Dispatching reports with Excel & PDF...`
+        );
+        try {
+          await sendMonthlyActiveUsersEmail();
+        } catch (err: any) {
+          logger.error('MonthlyActiveUsersCron Execution error:', err.message);
+          try {
+            await prisma.error_logs.create({
+              data: {
+                message: `MonthlyActiveUsersCron Execution error: ${err.message}`,
+                stack: err.stack || null,
+                path: 'cron/monthly-active-users',
+                method: 'CRON',
+              },
+            });
+          } catch (logErr: any) {
+            logger.error(
+              `Failed to persist MonthlyActiveUsersCron error log: ${logErr.message}`
+            );
+          }
+        }
+      } else {
+        logger.info(
+          `[MonthlyActiveUsersCron] Checked at 11:30 PM ${timezone} — not last day of month, skipping.`
+        );
       }
+    },
+    {
+      timezone,
     }
-  });
+  );
 
   logger.info(
-    'MonthlyActiveUsersCron Monthly active users report cron job registered for 11:30 PM (30 23 28-31 * *).'
+    `MonthlyActiveUsersCron Monthly active users report cron job registered for 11:30 PM ${timezone} (30 23 28-31 * *).`
   );
 };

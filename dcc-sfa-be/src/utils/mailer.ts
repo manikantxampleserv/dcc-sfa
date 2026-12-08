@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import logger from '../configs/logger';
 import prisma from '../configs/prisma.client';
 
 interface EmailData {
@@ -122,34 +123,85 @@ const createTransporter = (config: SMTPConfig) => {
   });
 };
 
+const saveEmailRequestLog = async (params: {
+  to: string | string[];
+  cc?: string | string[];
+  subject: string;
+  statusCode: number;
+  response: string;
+  host?: string;
+  userId?: number;
+}) => {
+  try {
+    await prisma.request_logs.create({
+      data: {
+        service: 'mailer',
+        endpoint: 'mailer/sendEmail',
+        method: 'EMAIL',
+        payload: JSON.stringify({
+          to: params.to,
+          cc: params.cc,
+          subject: params.subject,
+          smtp_host: params.host,
+        }),
+        response: params.response,
+        status_code: params.statusCode,
+        user_id: params.userId || null,
+      },
+    });
+  } catch (logErr: any) {
+    logger.error(`Failed to persist email request log: ${logErr.message}`);
+  }
+};
+
 export const sendEmail = async (emailData: EmailData): Promise<boolean> => {
   const { to, subject, html, cc, bcc, attachments, createdby, log_inst } =
     emailData;
 
   if (subject === '__SKIP_EMAIL__' || html === '__SKIP_EMAIL__') {
-    console.log('Skipping email send as template was not found.');
+    logger.warn('Skipping email send as template was not found.');
+    await saveEmailRequestLog({
+      to,
+      cc,
+      subject,
+      statusCode: 204,
+      response: JSON.stringify({ status: 'skipped', reason: 'Template not found' }),
+      userId: createdby,
+    });
     return false;
   }
+
+  let smtpHost: string | undefined;
 
   try {
     const config = await getSMTPConfig(log_inst);
     if (!config) {
-      console.warn(
-        'Skipping email send: SMTP details are missing in companies table. Workflow will continue.'
+      logger.warn(
+        'Skipping email send: SMTP details are missing in companies table and .env. Workflow will continue.'
       );
+      await saveEmailRequestLog({
+        to,
+        cc,
+        subject,
+        statusCode: 500,
+        response: JSON.stringify({
+          status: 'failed',
+          reason: 'SMTP configuration missing',
+        }),
+        userId: createdby,
+      });
       return false;
     }
 
+    smtpHost = config.host;
     const transporter = createTransporter(config);
 
-    console.log(' SMTP Configuration:');
-    console.log('   SMTP Host:', config.host);
-    console.log('   SMTP Port:', config.port);
-    console.log('   SMTP User:', config.username);
-    console.log('   FROM Address:', config.fromAddress);
+    logger.info(
+      `SMTP Configuration: host=${config.host}, port=${config.port}, user=${config.username}, from=${config.fromAddress}`
+    );
 
     await transporter.verify();
-    console.log('smtp connection verified');
+    logger.info('SMTP connection verified');
 
     const info = await transporter.sendMail({
       from: `"${config.fromName}" <${config.fromAddress}>`,
@@ -161,16 +213,46 @@ export const sendEmail = async (emailData: EmailData): Promise<boolean> => {
       attachments,
     });
 
-    console.log(' Email sent successfully');
-    console.log('  Message ID:', info.messageId);
-    console.log('  From:', `"${config.fromName}" <${config.fromAddress}>`);
-    console.log('  To:', to);
-    console.log('  Subject:', subject);
+    logger.info(
+      `Email sent successfully (Message ID: ${info.messageId}, To: ${Array.isArray(to) ? to.join(', ') : to}, Subject: ${subject})`
+    );
+
+    await saveEmailRequestLog({
+      to,
+      cc,
+      subject,
+      statusCode: 200,
+      response: JSON.stringify({ status: 'sent', messageId: info.messageId }),
+      host: smtpHost,
+      userId: createdby,
+    });
 
     return true;
   } catch (error: any) {
-    console.error(' Email sending failed:', error.message);
-    console.error('  Full error:', error);
+    logger.error(`Email sending failed: ${error.message}`, error);
+    await saveEmailRequestLog({
+      to,
+      cc,
+      subject,
+      statusCode: 500,
+      response: JSON.stringify({ status: 'failed', error: error.message }),
+      host: smtpHost,
+      userId: createdby,
+    });
+    try {
+      await prisma.error_logs.create({
+        data: {
+          message: `Email sending failed: ${error.message}`,
+          stack: error.stack || null,
+          path: 'mailer/sendEmail',
+          method: 'EMAIL',
+          body: JSON.stringify({ to, cc, subject }),
+          user_id: createdby || null,
+        },
+      });
+    } catch (logErr: any) {
+      logger.error(`Failed to persist email error log: ${logErr.message}`);
+    }
     return false;
   }
 };
