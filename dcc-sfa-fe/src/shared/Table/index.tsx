@@ -5,6 +5,7 @@ import {
   FormControlLabel,
   IconButton,
   Menu,
+  MenuItem,
   Table as MuiTable,
   TableBody as MuiTableBody,
   TableCell as MuiTableCell,
@@ -27,6 +28,7 @@ import {
 } from '../../hooks/useUserPreferences';
 import { generateTableId } from '../../utils/generateTableId';
 import CustomSwitch from '../CustomSwitch';
+import Select from '../Select';
 
 /**
  * Configuration for a table column
@@ -112,6 +114,10 @@ export interface TableProps<T = any> {
   page?: number;
   /** Number of rows per page (controlled) */
   rowsPerPage?: number;
+  /** Available page size options in pagination bar */
+  rowsPerPageOptions?: number[];
+  /** Callback when rows per page changes */
+  onRowsPerPageChange?: (rowsPerPage: number) => void;
   /** Callback when page changes */
   onPageChange?: (page: number) => void;
   /** Action bar items to display at the top */
@@ -764,17 +770,40 @@ export default function Table<T extends Record<string, any>>(
           {renderTableContent()}
         </MuiTableContainer>
         {pagination && isPermission && (
-          <MuiTablePagination
-            rowsPerPageOptions={[]}
-            component="div"
-            showFirstButton
-            showLastButton
-            count={totalCount}
-            onPageChange={handleChangePage}
-            page={page}
-            rowsPerPage={rowsPerPage}
-            className="!border-t !border-gray-200 [&_.MuiTablePagination-toolbar]:!text-gray-700 [&_.MuiTablePagination-selectIcon]:!text-gray-500"
-          />
+          <Box className="!border-t !border-gray-200 !flex !items-center !justify-end !gap-2 !px-3">
+            {props.rowsPerPageOptions &&
+              props.rowsPerPageOptions.length > 0 && (
+                <Select
+                  compact
+                  size="small"
+                  disableClearable
+                  fullWidth={false}
+                  className="w-24"
+                  value={String(rowsPerPage)}
+                  onChange={e =>
+                    props.onRowsPerPageChange?.(Number(e.target.value))
+                  }
+                >
+                  {props.rowsPerPageOptions.map(opt => (
+                    <MenuItem key={opt} value={String(opt)}>
+                      {opt}
+                    </MenuItem>
+                  ))}
+                </Select>
+              )}
+            <MuiTablePagination
+              rowsPerPageOptions={[]}
+              labelRowsPerPage=""
+              component="div"
+              showFirstButton
+              showLastButton
+              count={totalCount}
+              onPageChange={handleChangePage}
+              page={page}
+              rowsPerPage={rowsPerPage}
+              className="!border-t-0 [&_.MuiTablePagination-toolbar]:!text-gray-700 [&_.MuiTablePagination-selectIcon]:!text-gray-500"
+            />
+          </Box>
         )}
         {props.footer && (
           <Box className="!bg-gray-50 !rounded-b-lg">{props.footer}</Box>

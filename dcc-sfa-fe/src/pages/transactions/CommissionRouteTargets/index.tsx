@@ -34,9 +34,7 @@ const CommissionRouteTargetsPage: React.FC = () => {
   useEffect(() => {
     const next: Record<string, string> = {};
     targets.forEach(t => {
-      next[`${t.route_id}:${t.product_target_group_id}`] = String(
-        t.target_qty
-      );
+      next[`${t.route_id}:${t.product_target_group_id}`] = String(t.target_qty);
     });
     setDraftMap(next);
   }, [targets]);
@@ -192,7 +190,7 @@ const CommissionRouteTargetsPage: React.FC = () => {
               fullWidth={false}
               className="!min-w-72"
             />
-            <div className="w-44">
+            <div className="w-52">
               <Input
                 type="month"
                 label="Target Month"

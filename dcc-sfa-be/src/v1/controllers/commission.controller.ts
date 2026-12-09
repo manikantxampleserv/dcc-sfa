@@ -422,7 +422,12 @@ export const commissionController = {
           orderBy: { name: 'asc' },
         }),
         prisma.users.findMany({
-          where: { is_active: 'Y' },
+          where: {
+            is_active: 'Y',
+            user_role: {
+              name: { contains: 'salesman' },
+            },
+          },
           select: {
             id: true,
             name: true,
@@ -430,6 +435,12 @@ export const commissionController = {
             email: true,
             user_role: { select: { id: true, name: true } },
             user_depot: { select: { id: true, name: true } },
+            users_depots_users: {
+              where: { is_active: 'Y' },
+              select: {
+                user_depots_depot_id: { select: { id: true, name: true } },
+              },
+            },
           },
           orderBy: { name: 'asc' },
         }),
@@ -469,14 +480,29 @@ export const commissionController = {
             routesCount: z.route_zones.length,
             routes: z.route_zones.map(r => r.code),
           })),
-          users: users.map(u => ({
-            id: u.id,
-            name: u.name,
-            code: u.employee_id || `USR-${u.id}`,
-            role: u.user_role?.name || 'Salesman',
-            depot: u.user_depot?.name || 'Unassigned',
-            weight: roleWeights[u.user_role?.name || 'Salesman'] ?? 1,
-          })),
+          users: users.map(u => {
+            const assignedDepotNames = Array.from(
+              new Set(
+                [
+                  u.user_depot?.name,
+                  ...(u.users_depots_users || []).map(
+                    (ud: any) => ud.user_depots_depot_id?.name
+                  ),
+                ].filter(Boolean) as string[]
+              )
+            );
+            return {
+              id: u.id,
+              name: u.name,
+              code: u.employee_id || `USR-${u.id}`,
+              role: u.user_role?.name || 'Salesman',
+              depot:
+                assignedDepotNames.length > 0
+                  ? assignedDepotNames.join(', ')
+                  : 'Unassigned',
+              weight: roleWeights[u.user_role?.name || 'Salesman'] ?? 1,
+            };
+          }),
           roleWeights,
         },
       });

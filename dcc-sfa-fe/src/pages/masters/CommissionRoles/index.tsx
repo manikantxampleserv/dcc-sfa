@@ -15,6 +15,10 @@ const CommissionRolesPage: React.FC = () => {
 
   const [staffSearch, setStaffSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
+  const [zonePage, setZonePage] = useState(0);
+  const [staffPage, setStaffPage] = useState(0);
+  const [zonePageSize, setZonePageSize] = useState(10);
+  const [staffPageSize, setStaffPageSize] = useState(10);
 
   const roleList = useMemo(
     () => Array.from(new Set(users.map(u => u.role))).sort(),
@@ -172,10 +176,22 @@ const CommissionRolesPage: React.FC = () => {
 
       <div className="mb-4">
         <Table
-          data={zones}
+          data={zones.slice(
+            zonePage * zonePageSize,
+            (zonePage + 1) * zonePageSize
+          )}
           columns={zoneColumns}
           loading={isLoading}
           pagination={true}
+          totalCount={zones.length}
+          page={zonePage}
+          rowsPerPage={zonePageSize}
+          rowsPerPageOptions={[10, 25, 50, 100]}
+          onRowsPerPageChange={size => {
+            setZonePageSize(size);
+            setZonePage(0);
+          }}
+          onPageChange={setZonePage}
           actions={
             <div className="flex justify-between w-full items-center">
               <p className="text-sm font-bold text-gray-800">
@@ -187,10 +203,22 @@ const CommissionRolesPage: React.FC = () => {
       </div>
 
       <Table
-        data={filteredUsers}
+        data={filteredUsers.slice(
+          staffPage * staffPageSize,
+          (staffPage + 1) * staffPageSize
+        )}
         columns={userColumns}
         loading={isLoading}
         pagination={true}
+        totalCount={filteredUsers.length}
+        page={staffPage}
+        rowsPerPage={staffPageSize}
+        rowsPerPageOptions={[10, 25, 50, 100]}
+        onRowsPerPageChange={size => {
+          setStaffPageSize(size);
+          setStaffPage(0);
+        }}
+        onPageChange={setStaffPage}
         actions={
           <div className="flex justify-between w-full items-center flex-wrap gap-2">
             <p className="text-sm font-bold text-gray-800">
