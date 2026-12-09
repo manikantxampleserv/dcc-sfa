@@ -1421,7 +1421,9 @@ export const userController = {
         depot_id,
         role_name,
         exclude_sub_users,
+        include_all,
       } = req.query;
+      const includeAll = include_all === 'true';
       const searchLower = search.toLowerCase().trim();
       const userId = user_id ? Number(user_id) : null;
       const depotId = depot_id ? Number(depot_id) : null;
@@ -1430,7 +1432,7 @@ export const userController = {
       let isScopeRestricted = false;
       let depotIds: number[] = [];
 
-      if (userReq && !isAdminRole(userReq.role)) {
+      if (!includeAll && userReq && !isAdminRole(userReq.role)) {
         isScopeRestricted = true;
         const userDepots = await prisma.user_depots.findMany({
           where: { user_id: userReq.id },
@@ -1441,11 +1443,15 @@ export const userController = {
           .filter((id: any) => id !== null) as number[];
       }
 
-      const where: any = {
-        is_active: 'Y',
-        id: { not: 27 },
-        ...hiddenUsersPrismaFilter,
-      };
+      const where: any = includeAll
+        ? {
+            id: { not: 27 },
+          }
+        : {
+            is_active: 'Y',
+            id: { not: 27 },
+            ...hiddenUsersPrismaFilter,
+          };
 
       if (isScopeRestricted) {
         if (depotIds.length > 0) {
@@ -1478,6 +1484,7 @@ export const userController = {
             { employee_id: { contains: searchLower } },
           ];
         }
+
         if (exclude_sub_users === 'true' || exclude_sub_users === true) {
           where.sub_inventory_parent_id = null;
         }

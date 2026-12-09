@@ -39,7 +39,7 @@ const LoginHistoryPage: React.FC = () => {
     data: usersResponse,
     isLoading: isLoadingUsers,
     error: usersError,
-  } = useUsersDropdown(undefined, { enabled: isRead });
+  } = useUsersDropdown({ include_all: true }, { enabled: isRead });
 
   const {
     data: loginHistoryResponse,

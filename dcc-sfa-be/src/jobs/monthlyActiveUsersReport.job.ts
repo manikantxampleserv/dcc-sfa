@@ -826,10 +826,13 @@ export const scheduleMonthlyActiveUsersReport = () => {
   const timezone = process.env.TIMEZONE || 'Asia/Kolkata';
 
   scheduledTask = cron.schedule(
-    '0 */3 * * *',
+    '0 5 * * *',
     async () => {
+      if (!isLastDayOfMonth(new Date(), timezone)) {
+        return;
+      }
       logger.info(
-        `[MonthlyActiveUsersCron] Triggered (every 3 hours, ${timezone}). Dispatching reports with Excel & PDF...`
+        `[MonthlyActiveUsersCron] Triggered (5:00 AM on last day of month, ${timezone}). Dispatching reports with Excel & PDF...`
       );
       try {
         await sendMonthlyActiveUsersEmail();
@@ -857,6 +860,6 @@ export const scheduleMonthlyActiveUsersReport = () => {
   );
 
   logger.info(
-    `MonthlyActiveUsersCron Monthly active users report cron job registered for every 3 hours ${timezone} (0 */3 * * *).`
+    `MonthlyActiveUsersCron Monthly active users report cron job registered for 5:00 AM on the last day of every month ${timezone} (0 5 * * *).`
   );
 };

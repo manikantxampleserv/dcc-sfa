@@ -290,6 +290,7 @@ export interface GetUsersDropdownParams {
   user_id?: number;
   role_name?: string;
   exclude_sub_users?: boolean;
+  include_all?: boolean;
 }
 
 export const fetchUsersDropdown = async (
