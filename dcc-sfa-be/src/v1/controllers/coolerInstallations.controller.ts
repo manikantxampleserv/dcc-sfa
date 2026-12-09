@@ -836,6 +836,7 @@ export const coolerInstallationsController = {
             where: { id: cooler.asset_master_id },
             data: {
               current_status: 'Installed',
+              outlet_id: cooler.customer_id,
               current_location: toLocation,
               updatedate: new Date(),
               updatedby: req.body.updatedby ? Number(req.body.updatedby) : 1,

@@ -194,6 +194,28 @@ class AttendanceCronService {
             logger_1.default.error(`Mobile error logs cleanup error: ${error}`);
         }
     }
+    static async performLoginHistoryCleanup() {
+        logger_1.default.info(`Running login_history cleanup... Time: ${new Date().toISOString()}`);
+        try {
+            const twoDaysAgo = new Date();
+            twoDaysAgo.setDate(twoDaysAgo.getDate() - 2);
+            const result = await prisma_client_1.default.login_history.deleteMany({
+                where: {
+                    OR: [
+                        { login_time: { lt: twoDaysAgo } },
+                        {
+                            login_time: null,
+                            createdate: { lt: twoDaysAgo },
+                        },
+                    ],
+                },
+            });
+            logger_1.default.info(`Login history cleanup completed. Deleted ${result.count} records.`);
+        }
+        catch (error) {
+            logger_1.default.error(`Login history cleanup error: ${error}`);
+        }
+    }
     static startRequestLogsCleanup() {
         AttendanceCronService.performRequestLogsCleanup().catch(error => {
             logger_1.default.error(`Initial request_logs cleanup error: ${error}`);
@@ -204,10 +226,14 @@ class AttendanceCronService {
         AttendanceCronService.performMobileErrorLogsCleanup().catch(error => {
             logger_1.default.error(`Initial mobile_error_logs cleanup error: ${error}`);
         });
+        AttendanceCronService.performLoginHistoryCleanup().catch(error => {
+            logger_1.default.error(`Initial login_history cleanup error: ${error}`);
+        });
         node_cron_1.default.schedule('0 * * * *', async () => {
             await AttendanceCronService.performRequestLogsCleanup();
             await AttendanceCronService.performErrorLogsCleanup();
             await AttendanceCronService.performMobileErrorLogsCleanup();
+            await AttendanceCronService.performLoginHistoryCleanup();
         });
     }
     static stopAllCronJobs() {

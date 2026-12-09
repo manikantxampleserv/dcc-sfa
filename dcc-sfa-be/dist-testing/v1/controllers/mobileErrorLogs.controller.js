@@ -28,7 +28,21 @@ exports.mobileErrorLogsController = {
                 ];
             }
             if (error_type) {
-                where.error_type = error_type.trim();
+                const selectedErrorType = error_type;
+                if (selectedErrorType === 'Unknown') {
+                    where.AND = [
+                        {
+                            OR: [
+                                { error_type: 'Unknown' },
+                                { error_type: null },
+                                { error_type: '' },
+                            ],
+                        },
+                    ];
+                }
+                else {
+                    where.error_type = selectedErrorType;
+                }
             }
             if (screen_name) {
                 where.screen_name = { contains: screen_name.trim() };
@@ -60,6 +74,10 @@ exports.mobileErrorLogsController = {
                 limit: limitNum,
                 orderBy: { createdate: 'desc' },
             });
+            const errorTypeGroups = await model.groupBy({
+                by: ['error_type'],
+            });
+            const errorTypes = Array.from(new Set(errorTypeGroups.map((group) => group.error_type || 'Unknown'))).sort((a, b) => a.localeCompare(b));
             const userIds = Array.from(new Set(data.map((log) => log.user_id).filter(Boolean)));
             const users = userIds.length
                 ? await prisma_client_1.default.users.findMany({
@@ -118,6 +136,7 @@ exports.mobileErrorLogsController = {
             return res.status(200).json({
                 success: true,
                 data: serializedLogs,
+                error_types: errorTypes,
                 stats: {
                     total_errors,
                     today_errors,

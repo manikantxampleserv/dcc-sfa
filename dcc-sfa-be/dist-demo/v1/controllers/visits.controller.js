@@ -1388,15 +1388,19 @@ exports.visitsController = {
                                     });
                                     coolerInstallationIds.push(updatedCooler.id);
                                     coolerInstallationIds.push(updatedCooler.id);
+                                    const isInstalledStatus = (installation.status || 'installed').toLowerCase() ===
+                                        'installed';
                                     await tx.asset_master.update({
                                         where: {
                                             id: asset.id,
                                         },
                                         data: {
-                                            current_status: (installation.status || 'installed').toLowerCase() ===
-                                                'installed'
+                                            current_status: isInstalledStatus
                                                 ? 'Installed'
                                                 : installation.status || 'installed',
+                                            ...(isInstalledStatus
+                                                ? { outlet_id: cooler.customer_id }
+                                                : {}),
                                             updatedate: new Date(),
                                             updatedby: req.user?.id || visit.createdby || 1,
                                         },

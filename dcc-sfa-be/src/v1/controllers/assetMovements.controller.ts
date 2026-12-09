@@ -374,6 +374,12 @@ const approveCoolerInstallationsForMovement = async (
         where: { id: { in: assetIds } },
         data: {
           current_status: 'Installed',
+          ...(movement?.to_customer_id
+            ? {
+                outlet_id: movement.to_customer_id,
+                installation_date: new Date(),
+              }
+            : {}),
           updatedate: new Date(),
           updatedby: approvedByUserId,
         },

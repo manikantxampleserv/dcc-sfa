@@ -274,7 +274,8 @@ const serializeAssetMaintenance = (m, replaceReview, resolvedCustomer, activitie
     const assetUnderRepairAtDepot = Boolean(m.asset_maintenance_master &&
         m.asset_maintenance_master.outlet_id === null &&
         m.asset_maintenance_master.depot_id !== null &&
-        m.asset_maintenance_master.current_status?.toLowerCase() === 'under repair');
+        m.asset_maintenance_master.current_status?.toLowerCase() ===
+            'under repair');
     const effectiveStatus = repairLocationLower === 'workshop' &&
         (statusLower === 'open' || statusLower === 'assigned')
         ? workshopActivity || assetUnderRepairAtDepot
@@ -324,6 +325,7 @@ const serializeAssetMaintenance = (m, replaceReview, resolvedCustomer, activitie
         is_overdue: isOverdue,
         createdate: m.createdate,
         createdby: m.createdby,
+        created_by_user: m.created_by_user || null,
         updatedate: m.updatedate,
         updatedby: m.updatedby,
         log_inst: m.log_inst,
@@ -788,12 +790,20 @@ exports.assetMaintenanceController = {
                     where: { status: 'P' },
                 }),
             ]);
+            const creatorIds = Array.from(new Set(data.map((m) => m.createdby).filter(Boolean)));
+            const creators = creatorIds.length > 0
+                ? await prisma_client_1.default.users.findMany({
+                    where: { id: { in: creatorIds } },
+                    select: { id: true, name: true, email: true },
+                })
+                : [];
+            const creatorsMap = new Map(creators.map((u) => [u.id, u]));
             const serializedData = data.map((m) => {
                 const master = m.asset_maintenance_master;
                 const fallbackCustomer = master?.serial_number
                     ? customerAssetsMap.get(master.serial_number)
                     : null;
-                return serializeAssetMaintenance(m, undefined, fallbackCustomer);
+                return serializeAssetMaintenance({ ...m, created_by_user: creatorsMap.get(m.createdby) || null }, undefined, fallbackCustomer);
             });
             res.success('Asset maintenance records retrieved successfully', serializedData, 200, pagination, {
                 total_records: totalRecords,
@@ -866,9 +876,15 @@ exports.assetMaintenanceController = {
                     where: { outlet_id: Number(fromCustomerId), is_active: 'Y' },
                 })) > 0
                 : undefined;
+            const creatorUser = record.createdby
+                ? await prisma_client_1.default.users.findUnique({
+                    where: { id: record.createdby },
+                    select: { id: true, name: true, email: true },
+                })
+                : null;
             res.json({
                 message: 'Asset maintenance fetched successfully',
-                data: serializeAssetMaintenance(record, replaceReview, fallbackCustomer, activities, outletHasCooler),
+                data: serializeAssetMaintenance({ ...record, created_by_user: creatorUser }, replaceReview, fallbackCustomer, activities, outletHasCooler),
             });
         }
         catch (error) {
@@ -961,7 +977,8 @@ exports.assetMaintenanceController = {
                     updatePayload.source_code = updateData.source_code || null;
                 }
                 if (updateData.secondary_source_code !== undefined) {
-                    updatePayload.secondary_source_code = updateData.secondary_source_code || null;
+                    updatePayload.secondary_source_code =
+                        updateData.secondary_source_code || null;
                 }
                 if (updateData.priority) {
                     const prio = String(updateData.priority).toLowerCase();
@@ -992,7 +1009,8 @@ exports.assetMaintenanceController = {
                     }
                 }
                 if (updateData.status_after_repair !== undefined) {
-                    updatePayload.status_after_repair = updateData.status_after_repair || null;
+                    updatePayload.status_after_repair =
+                        updateData.status_after_repair || null;
                 }
                 if (updateData.escalated_to !== undefined) {
                     updatePayload.escalated_to = updateData.escalated_to || null;
@@ -1962,6 +1980,111 @@ exports.assetMaintenanceController = {
         catch (error) {
             console.error('Delete Asset Maintenance Error:', error);
             res.status(500).json({ message: error.message });
+        }
+    },
+    async closeAllMaintenanceJobs(req, res) {
+        try {
+            const userId = req.user?.id || 1;
+            const closedAt = new Date();
+            const tickets = await prisma_client_1.default.asset_maintenance.findMany({
+                where: {
+                    is_active: 'Y',
+                    status: { not: 'closed' },
+                },
+                include: {
+                    spares: true,
+                    asset_maintenance_master: true,
+                },
+            });
+            const closedTickets = [];
+            for (const ticket of tickets) {
+                const partsTotal = (ticket.spares || []).reduce((sum, spare) => sum + Number(spare.cost || 0), 0);
+                const labourCost = Math.max(0, Number(ticket.labour_cost) || 0);
+                const updated = await prisma_client_1.default.$transaction(async (tx) => {
+                    const updatedTicket = await tx.asset_maintenance.update({
+                        where: { id: ticket.id },
+                        data: {
+                            status: 'closed',
+                            closed_date: closedAt,
+                            labour_cost: labourCost,
+                            cost: partsTotal + labourCost,
+                            warranty_claim: ticket.warranty_claim,
+                            updatedate: closedAt,
+                            updatedby: userId,
+                        },
+                        include: {
+                            asset_maintenance_master: ASSET_MAINTENANCE_MASTER_INCLUDE,
+                            asset_maintenance_technician: true,
+                            spares: true,
+                        },
+                    });
+                    if (updatedTicket.repair_location?.toLowerCase() === 'workshop' &&
+                        !updatedTicket.asset_maintenance_master?.outlet_id) {
+                        await tx.asset_master.update({
+                            where: { id: updatedTicket.asset_id },
+                            data: {
+                                current_status: updatedTicket.status_after_repair === 'damaged'
+                                    ? 'Damaged'
+                                    : 'Available',
+                                updatedate: closedAt,
+                                updatedby: userId,
+                            },
+                        });
+                    }
+                    else if (updatedTicket.asset_maintenance_master?.outlet_id) {
+                        await tx.asset_master.update({
+                            where: { id: updatedTicket.asset_id },
+                            data: {
+                                current_status: updatedTicket.status_after_repair === 'damaged'
+                                    ? 'Damaged'
+                                    : 'Installed',
+                                updatedate: closedAt,
+                                updatedby: userId,
+                            },
+                        });
+                    }
+                    return updatedTicket;
+                });
+                closedTickets.push(updated);
+            }
+            for (const ticket of closedTickets) {
+                const master = ticket.asset_maintenance_master;
+                await (0, assetActivity_util_1.logAssetActivity)({
+                    assetId: ticket.asset_id,
+                    coolerId: master?.cooler_asset_master?.[0]?.id || null,
+                    eventType: 'maintenance',
+                    title: `Ticket ${ticket.job_number || `MT-${ticket.id}`} closed`,
+                    description: `Closed with total cost TZS ${(Number(ticket.cost) || 0).toLocaleString()}`,
+                    status: 'closed',
+                    cost: Number(ticket.cost) || 0,
+                    locationName: master?.asset_master_outlet?.name ||
+                        master?.asset_master_depot?.name ||
+                        null,
+                    customerId: master?.outlet_id || null,
+                    depotId: master?.depot_id || null,
+                    performedBy: userId,
+                    sourceTable: 'asset_maintenance',
+                    sourceId: ticket.id,
+                    meta: {
+                        parts: ticket.spares?.map((spare) => ({
+                            name: spare.name,
+                            qty: spare.quantity,
+                            cost: Number(spare.cost) || 0,
+                        })),
+                        labour: Number(ticket.labour_cost) || 0,
+                    },
+                });
+            }
+            const data = await Promise.all(closedTickets.map(async (ticket) => serializeAssetMaintenance(ticket, undefined, undefined, await fetchTicketActivities(ticket.id))));
+            return res.json({
+                message: `${closedTickets.length} maintenance ticket(s) closed successfully`,
+                closed_count: closedTickets.length,
+                data,
+            });
+        }
+        catch (error) {
+            console.error('Close All Maintenance Jobs Error:', error);
+            return res.status(500).json({ message: error.message });
         }
     },
 };

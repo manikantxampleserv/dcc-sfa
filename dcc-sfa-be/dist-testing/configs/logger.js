@@ -1,6 +1,15 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
+const fs_1 = __importDefault(require("fs"));
+const path_1 = __importDefault(require("path"));
 const winston_1 = require("winston");
+const logsDir = path_1.default.resolve(process.cwd(), 'logs');
+if (!fs_1.default.existsSync(logsDir)) {
+    fs_1.default.mkdirSync(logsDir, { recursive: true });
+}
 const COLORS = {
     info: '\x1b[34m',
     warn: '\x1b[33m',
@@ -11,10 +20,13 @@ const COLORS = {
 };
 const RESET = '\x1b[0m';
 const { combine, timestamp, printf, errors } = winston_1.format;
-const logFormat = printf(({ level, message, stack }) => {
+const consoleFormat = printf(({ level, message, stack }) => {
     const color = COLORS[level] || COLORS.default;
     const coloredLevel = `${color}[${level}] ${stack || message}${RESET}`;
     return `${coloredLevel}`;
+});
+const fileFormat = printf(({ level, message, timestamp: ts, stack }) => {
+    return `${ts} [${level}] ${stack || message}`;
 });
 const customLevels = {
     levels: {
@@ -35,8 +47,25 @@ const customLevels = {
 const logger = (0, winston_1.createLogger)({
     levels: customLevels.levels,
     level: process.env.NODE_ENV === 'production' ? 'info' : 'debug',
-    format: combine(timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }), errors({ stack: true }), logFormat),
-    transports: [new winston_1.transports.Console()],
+    format: combine(timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }), errors({ stack: true })),
+    transports: [
+        new winston_1.transports.Console({
+            format: consoleFormat,
+        }),
+        new winston_1.transports.File({
+            filename: path_1.default.join(logsDir, 'combined.log'),
+            format: fileFormat,
+            maxsize: 10 * 1024 * 1024,
+            maxFiles: 5,
+        }),
+        new winston_1.transports.File({
+            filename: path_1.default.join(logsDir, 'error.log'),
+            level: 'error',
+            format: fileFormat,
+            maxsize: 10 * 1024 * 1024,
+            maxFiles: 5,
+        }),
+    ],
     exitOnError: false,
 });
 logger.success = function (message) {

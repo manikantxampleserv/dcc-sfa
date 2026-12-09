@@ -1216,14 +1216,15 @@ exports.userController = {
     },
     async getUsersDropdown(req, res) {
         try {
-            const { search = '', user_id, depot_id, role_name, exclude_sub_users, } = req.query;
+            const { search = '', user_id, depot_id, role_name, exclude_sub_users, include_all, } = req.query;
+            const includeAll = include_all === 'true';
             const searchLower = search.toLowerCase().trim();
             const userId = user_id ? Number(user_id) : null;
             const depotId = depot_id ? Number(depot_id) : null;
             const userReq = req.user;
             let isScopeRestricted = false;
             let depotIds = [];
-            if (userReq && !(0, permissions_config_1.isAdminRole)(userReq.role)) {
+            if (!includeAll && userReq && !(0, permissions_config_1.isAdminRole)(userReq.role)) {
                 isScopeRestricted = true;
                 const userDepots = await prisma_client_1.default.user_depots.findMany({
                     where: { user_id: userReq.id },
@@ -1233,11 +1234,15 @@ exports.userController = {
                     .map((ud) => ud.depot_id)
                     .filter((id) => id !== null);
             }
-            const where = {
-                is_active: 'Y',
-                id: { not: 27 },
-                ...hiddenUsers_config_1.hiddenUsersPrismaFilter,
-            };
+            const where = includeAll
+                ? {
+                    id: { not: 27 },
+                }
+                : {
+                    is_active: 'Y',
+                    id: { not: 27 },
+                    ...hiddenUsers_config_1.hiddenUsersPrismaFilter,
+                };
             if (isScopeRestricted) {
                 if (depotIds.length > 0) {
                     where.users_depots_users = {

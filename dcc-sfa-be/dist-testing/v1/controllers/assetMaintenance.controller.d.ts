@@ -46,5 +46,6 @@ export declare const assetMaintenanceController: {
      * Soft deletes a maintenance record.
      */
     deleteAssetMaintenance(req: Request, res: Response): Promise<Response<any, Record<string, any>> | undefined>;
+    closeAllMaintenanceJobs(req: any, res: Response): Promise<Response<any, Record<string, any>>>;
 };
 //# sourceMappingURL=assetMaintenance.controller.d.ts.map

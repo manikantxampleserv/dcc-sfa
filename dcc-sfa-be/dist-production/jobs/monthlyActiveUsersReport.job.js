@@ -651,8 +651,11 @@ const scheduleMonthlyActiveUsersReport = () => {
         scheduledTask.stop();
     }
     const timezone = process.env.TIMEZONE || 'Asia/Kolkata';
-    scheduledTask = node_cron_1.default.schedule('0 */3 * * *', async () => {
-        logger_1.default.info(`[MonthlyActiveUsersCron] Triggered (every 3 hours, ${timezone}). Dispatching reports with Excel & PDF...`);
+    scheduledTask = node_cron_1.default.schedule('0 5 * * *', async () => {
+        if (!(0, exports.isLastDayOfMonth)(new Date(), timezone)) {
+            return;
+        }
+        logger_1.default.info(`[MonthlyActiveUsersCron] Triggered (5:00 AM on last day of month, ${timezone}). Dispatching reports with Excel & PDF...`);
         try {
             await (0, exports.sendMonthlyActiveUsersEmail)();
         }
@@ -675,7 +678,7 @@ const scheduleMonthlyActiveUsersReport = () => {
     }, {
         timezone,
     });
-    logger_1.default.info(`MonthlyActiveUsersCron Monthly active users report cron job registered for every 3 hours ${timezone} (0 */3 * * *).`);
+    logger_1.default.info(`MonthlyActiveUsersCron Monthly active users report cron job registered for 5:00 AM on the last day of every month ${timezone} (0 5 * * *).`);
 };
 exports.scheduleMonthlyActiveUsersReport = scheduleMonthlyActiveUsersReport;
 //# sourceMappingURL=monthlyActiveUsersReport.job.js.map

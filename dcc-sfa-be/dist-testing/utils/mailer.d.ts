@@ -12,6 +12,12 @@ interface EmailData {
     createdby?: number;
     log_inst?: number;
 }
+export interface SendEmailResult {
+    success: boolean;
+    messageId?: string;
+    reason?: string;
+}
+export declare const sendEmailWithResult: (emailData: EmailData) => Promise<SendEmailResult>;
 export declare const sendEmail: (emailData: EmailData) => Promise<boolean>;
 export declare const sendBulkEmails: (emails: EmailData[]) => Promise<{
     success: number;

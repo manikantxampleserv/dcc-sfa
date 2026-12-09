@@ -286,7 +286,15 @@ export const coolerTrackingDashboardController = {
       let staleCount = 0;
 
       for (const c of coolerRows) {
-        const customer = customerMap.get(c.customer_id);
+        const assetMaster = c.asset_master_id
+          ? assetMasterMap.get(c.asset_master_id)
+          : null;
+        if (!assetMaster || assetMaster.outlet_id == null) {
+          continue;
+        }
+
+        const effectiveCustomerId = assetMaster?.outlet_id ?? c.customer_id;
+        const customer = customerMap.get(effectiveCustomerId);
         if (!customer) continue;
 
         scopedCoolerIds.add(c.id);
@@ -307,9 +315,6 @@ export const coolerTrackingDashboardController = {
           zone?.zone_supervisor?.name || 'Unassigned';
         const depotName: string = resolveCustomerDepotName(customer, false);
 
-        const assetMaster = c.asset_master_id
-          ? assetMasterMap.get(c.asset_master_id)
-          : null;
         const assetType: string =
           assetMaster?.asset_master_asset_types?.name ||
           c.cooler_types?.name ||

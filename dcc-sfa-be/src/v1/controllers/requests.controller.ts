@@ -1128,9 +1128,9 @@ export const createRequest = async (data: {
               },
             },
             data: {
-              status: isDisposal ? 'Removed' : 'Installed',
+              status: isDisposal || !toCustomerId ? 'Removed' : 'Installed',
               approval_status: 'A',
-              ...(!isDisposal && { install_date: new Date() }),
+              ...(!isDisposal && toCustomerId && { install_date: new Date() }),
               ...(toCustomerId ? { customer_id: toCustomerId } : {}),
               asset_movement_id: data.reference_id,
               updatedate: new Date(),
