@@ -104,10 +104,67 @@ export const register = async (req: any, res: any) => {
   }
 };
 
+const verifyTurnstileToken = async (
+  token: string,
+  remoteIp?: string
+): Promise<boolean> => {
+  try {
+    const secretKey =
+      process.env.TURNSTILE_SECRET_KEY ||
+      '0x4AAAAAAGu1qeEnkSc-ELTYR4WcsK_49wg';
+
+    const formData = new URLSearchParams();
+    formData.append('secret', secretKey);
+    formData.append('response', token);
+    if (remoteIp && remoteIp !== 'Unknown') {
+      formData.append('remoteip', remoteIp);
+    }
+
+    const response = await fetch(
+      'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: formData.toString(),
+      }
+    );
+
+    if (!response.ok) {
+      return false;
+    }
+
+    const data = (await response.json()) as { success?: boolean };
+    return Boolean(data.success);
+  } catch (error) {
+    console.error('Turnstile verification error:', error);
+    return false;
+  }
+};
+
 export const login = async (req: any, res: any) => {
   try {
-    const { email, username, password, platform, version, app_version } =
-      req.body;
+    const {
+      email,
+      username,
+      password,
+      platform,
+      version,
+      app_version,
+      captchaToken,
+    } = req.body;
+
+    if (platform === 'web') {
+      if (!captchaToken || typeof captchaToken !== 'string') {
+        return res.error('CAPTCHA verification is required', 400);
+      }
+      const isCaptchaValid = await verifyTurnstileToken(
+        captchaToken,
+        getClientIP(req)
+      );
+      if (!isCaptchaValid) {
+        return res.error('CAPTCHA verification failed. Please try again.', 400);
+      }
+    }
 
     if (!password) {
       return res.error('Password is required', 400);

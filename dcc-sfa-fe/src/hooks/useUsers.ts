@@ -108,6 +108,7 @@ export interface GetUsersDropdownParams {
   depot_id?: number;
   role_name?: string;
   exclude_sub_users?: boolean;
+  include_all?: boolean;
 }
 
 export const useUsersDropdown = (

@@ -19,7 +19,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useFormik } from 'formik';
 import { useLogin } from 'hooks/useAuth';
 import { userQueryKeys } from 'hooks/useUsers';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { type LoginRequest } from 'services/auth/authService';
 import tokenService from 'services/auth/tokenService';
@@ -56,6 +56,11 @@ const Login: React.FC = () => {
   const location = useLocation();
   const queryClient = useQueryClient();
   const [forgotOpen, setForgotOpen] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaError, setCaptchaError] = useState<string | null>(null);
+  const [captchaAttempt, setCaptchaAttempt] = useState(0);
+  const turnstileRef = useRef<HTMLDivElement | null>(null);
+  const turnstileWidgetId = useRef<string | null>(null);
 
   // Get redirect path from location state or default to dashboard
   const from = (location.state as any)?.from?.pathname || '/';
@@ -72,9 +77,137 @@ const Login: React.FC = () => {
         setTimeout(() => {
           navigate(from, { replace: true });
         }, 100);
+      } else {
+        setCaptchaToken(null);
+        if ((window as any).turnstile && turnstileWidgetId.current) {
+          (window as any).turnstile.reset(turnstileWidgetId.current);
+        }
+      }
+    },
+    onError: () => {
+      setCaptchaToken(null);
+      if ((window as any).turnstile && turnstileWidgetId.current) {
+        (window as any).turnstile.reset(turnstileWidgetId.current);
       }
     },
   });
+
+  useEffect(() => {
+    let isCancelled = false;
+    let pollTimer: number | null = null;
+    const siteKey =
+      import.meta.env.VITE_TURNSTILE_SITE_KEY || '0x4AAAAAAGu1qdXYrruPPf7j';
+
+    const renderWidget = () => {
+      if (isCancelled) return;
+      const turnstile = (window as any).turnstile;
+      if (!turnstile || !turnstileRef.current || turnstileWidgetId.current) {
+        return;
+      }
+
+      if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+        pollTimer = null;
+      }
+
+      try {
+        turnstileWidgetId.current = turnstile.render(turnstileRef.current, {
+          sitekey: siteKey,
+          theme: 'light',
+          size: 'flexible',
+          callback: (token: string) => {
+            setCaptchaToken(token);
+            setCaptchaError(null);
+          },
+          'expired-callback': () => setCaptchaToken(null),
+          'error-callback': (errorCode?: string | number) => {
+            setCaptchaToken(null);
+            const code = errorCode ? String(errorCode) : '';
+            if (code === '110200') {
+              setCaptchaError(
+                'CAPTCHA error (110200): This domain is not in Cloudflare Turnstile allowed hostnames.'
+              );
+            } else if (code === '300030') {
+              setCaptchaError(
+                'CAPTCHA timed out (300030): Could not reach challenges.cloudflare.com. Check your network/DNS and retry.'
+              );
+            } else {
+              setCaptchaError(
+                `CAPTCHA verification error${code ? ` (${code})` : ''}. Please retry.`
+              );
+            }
+          },
+        });
+      } catch (err: any) {
+        setCaptchaError(
+          err?.message || 'Failed to initialize Cloudflare Turnstile widget.'
+        );
+      }
+    };
+
+    (window as any).__onTurnstileLoad = renderWidget;
+
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[src*="challenges.cloudflare.com/turnstile/v0/api.js"]'
+    );
+
+    if ((window as any).turnstile) {
+      renderWidget();
+    } else {
+      if (!existingScript) {
+        const script = document.createElement('script');
+        script.src =
+          'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=__onTurnstileLoad';
+        script.async = true;
+        script.defer = true;
+        script.onerror = () => {
+          if (!isCancelled) {
+            script.remove();
+            setCaptchaError(
+              'Unable to reach challenges.cloudflare.com (DNS/network blocked). Please check your network and retry.'
+            );
+          }
+        };
+        document.head.appendChild(script);
+      }
+
+      pollTimer = window.setInterval(() => {
+        if ((window as any).turnstile) {
+          renderWidget();
+        }
+      }, 150);
+    }
+
+    return () => {
+      isCancelled = true;
+      if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+      }
+      if ((window as any).__onTurnstileLoad === renderWidget) {
+        delete (window as any).__onTurnstileLoad;
+      }
+      if ((window as any).turnstile && turnstileWidgetId.current) {
+        (window as any).turnstile.remove(turnstileWidgetId.current);
+        turnstileWidgetId.current = null;
+      }
+    };
+  }, [captchaAttempt]);
+
+  const handleRetryCaptcha = () => {
+    setCaptchaError(null);
+    setCaptchaToken(null);
+    if ((window as any).turnstile && turnstileWidgetId.current) {
+      (window as any).turnstile.reset(turnstileWidgetId.current);
+      return;
+    }
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[src*="challenges.cloudflare.com/turnstile/v0/api.js"]'
+    );
+    if (existingScript && !(window as any).turnstile) {
+      existingScript.remove();
+    }
+    setCaptchaAttempt(prev => prev + 1);
+  };
 
   /**
    * Check if user is already authenticated
@@ -116,6 +249,7 @@ const Login: React.FC = () => {
       email: values.email,
       platform: 'web',
       password: values.password,
+      captchaToken: captchaToken || undefined,
     };
 
     // Use React Query mutation
@@ -344,13 +478,31 @@ const Login: React.FC = () => {
             </MuiLink>
           </div>
 
+          <div className="w-full">
+            <div ref={turnstileRef} className="w-full min-h-[65px]" />
+            {captchaError && (
+              <div className="mt-1 text-center text-xs text-red-600 space-y-1">
+                <p>{captchaError}</p>
+                <button
+                  type="button"
+                  onClick={handleRetryCaptcha}
+                  className="text-blue-600 hover:underline font-medium cursor-pointer"
+                >
+                  Retry CAPTCHA
+                </button>
+              </div>
+            )}
+          </div>
+
           <Button
             type="submit"
             variant="contained"
             fullWidth
-            disabled={!formik.isValid || loginMutation.isPending}
+            disabled={
+              !formik.isValid || !captchaToken || loginMutation.isPending
+            }
             loading={loginMutation.isPending}
-            className="!py-2 sm:!py-3 disabled:!text-gray-200 !text-sm sm:!text-base !font-semibold !rounded-lg !bg-gradient-to-r !from-blue-600 !to-blue-700 hover:!from-blue-700 hover:!to-blue-800 !shadow-md hover:!shadow-lg !transition-all !duration-200"
+            className="!py-2 sm:!py-3 disabled:!opacity-50 disabled:!cursor-not-allowed disabled:!text-gray-200 !text-sm sm:!text-base !font-semibold !rounded-lg !bg-gradient-to-r !from-blue-600 !to-blue-700 hover:!from-blue-700 hover:!to-blue-800 !shadow-md hover:!shadow-lg !transition-all !duration-200"
           >
             {loginMutation.isPending ? 'Signing In...' : 'Log In'}
           </Button>
