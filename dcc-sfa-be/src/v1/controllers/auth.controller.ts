@@ -104,15 +104,29 @@ export const register = async (req: any, res: any) => {
   }
 };
 
+const TURNSTILE_VERIFY_URL =
+  'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+const TURNSTILE_TIMEOUT_MS = 10_000;
+
+interface TurnstileVerifyResponse {
+  success?: boolean;
+  'error-codes'?: string[];
+}
+
+/**
+ * Verifies a Cloudflare Turnstile response token against Cloudflare's siteverify endpoint.
+ */
 const verifyTurnstileToken = async (
   token: string,
   remoteIp?: string
 ): Promise<boolean> => {
-  try {
-    const secretKey =
-      process.env.TURNSTILE_SECRET_KEY ||
-      '0x4AAAAAAGu1qeEnkSc-ELTYR4WcsK_49wg';
+  const secretKey = process.env.TURNSTILE_SECRET_KEY;
+  if (!secretKey) {
+    console.error('TURNSTILE_SECRET_KEY is not configured');
+    return false;
+  }
 
+  try {
     const formData = new URLSearchParams();
     formData.append('secret', secretKey);
     formData.append('response', token);
@@ -120,21 +134,27 @@ const verifyTurnstileToken = async (
       formData.append('remoteip', remoteIp);
     }
 
-    const response = await fetch(
-      'https://challenges.cloudflare.com/turnstile/v0/siteverify',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: formData.toString(),
-      }
-    );
+    const response = await fetch(TURNSTILE_VERIFY_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: formData.toString(),
+      signal: AbortSignal.timeout(TURNSTILE_TIMEOUT_MS),
+    });
 
     if (!response.ok) {
+      console.warn(
+        `Turnstile siteverify HTTP error: ${response.status} ${response.statusText}`
+      );
       return false;
     }
 
-    const data = (await response.json()) as { success?: boolean };
-    return Boolean(data.success);
+    const data = (await response.json()) as TurnstileVerifyResponse;
+    if (!data.success) {
+      console.warn('Turnstile verification failed:', data['error-codes'] ?? []);
+      return false;
+    }
+
+    return true;
   } catch (error) {
     console.error('Turnstile verification error:', error);
     return false;

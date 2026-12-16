@@ -38,6 +38,46 @@ const loginValidationSchema = Yup.object({
     .required('Password is required'),
 });
 
+interface TurnstileRenderOptions {
+  sitekey: string;
+  theme?: 'light' | 'dark' | 'auto';
+  size?: 'normal' | 'flexible' | 'compact';
+  callback?: (token: string) => void;
+  'expired-callback'?: () => void;
+  'error-callback'?: (errorCode?: string | number) => void;
+}
+
+interface TurnstileApi {
+  render: (container: HTMLElement, options: TurnstileRenderOptions) => string;
+  reset: (widgetId?: string) => void;
+  remove: (widgetId?: string) => void;
+}
+
+interface TurnstileWindow extends Window {
+  turnstile?: TurnstileApi;
+  __onTurnstileLoad?: () => void;
+}
+
+const TURNSTILE_SCRIPT_SRC =
+  'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=__onTurnstileLoad';
+const TURNSTILE_SCRIPT_SELECTOR =
+  'script[src*="challenges.cloudflare.com/turnstile/v0/api.js"]';
+const TURNSTILE_LOAD_TIMEOUT_MS = 15000;
+
+const getTurnstile = (): TurnstileApi | undefined =>
+  (window as TurnstileWindow).turnstile;
+
+const formatTurnstileError = (errorCode?: string | number): string => {
+  const code = errorCode !== undefined ? String(errorCode) : '';
+  if (code === '110200') {
+    return 'CAPTCHA error (110200): This domain is not in Cloudflare Turnstile allowed hostnames.';
+  }
+  if (code === '300030') {
+    return 'CAPTCHA timed out (300030): Could not reach challenges.cloudflare.com. Check your network/DNS and retry.';
+  }
+  return `CAPTCHA verification error${code ? ` (${code})` : ''}. Please retry.`;
+};
+
 /**
  * Interface for login form values
  */
@@ -65,6 +105,18 @@ const Login: React.FC = () => {
   // Get redirect path from location state or default to dashboard
   const from = (location.state as any)?.from?.pathname || '/';
 
+  const resetTurnstileWidget = () => {
+    setCaptchaToken(null);
+    const turnstile = getTurnstile();
+    if (turnstile && turnstileWidgetId.current) {
+      try {
+        turnstile.reset(turnstileWidgetId.current);
+      } catch {
+        // Ignore reset failures if the widget was unmounted
+      }
+    }
+  };
+
   // Login mutation with React Query
   const loginMutation = useLogin({
     onSuccess: response => {
@@ -78,37 +130,40 @@ const Login: React.FC = () => {
           navigate(from, { replace: true });
         }, 100);
       } else {
-        setCaptchaToken(null);
-        if ((window as any).turnstile && turnstileWidgetId.current) {
-          (window as any).turnstile.reset(turnstileWidgetId.current);
-        }
+        resetTurnstileWidget();
       }
     },
     onError: () => {
-      setCaptchaToken(null);
-      if ((window as any).turnstile && turnstileWidgetId.current) {
-        (window as any).turnstile.reset(turnstileWidgetId.current);
-      }
+      resetTurnstileWidget();
     },
   });
 
   useEffect(() => {
     let isCancelled = false;
     let pollTimer: number | null = null;
-    const siteKey =
-      import.meta.env.VITE_TURNSTILE_SITE_KEY || '0x4AAAAAAGu1qdXYrruPPf7j';
+    let loadTimeout: number | null = null;
+    const turnstileWindow = window as TurnstileWindow;
+    const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY;
 
-    const renderWidget = () => {
-      if (isCancelled) return;
-      const turnstile = (window as any).turnstile;
-      if (!turnstile || !turnstileRef.current || turnstileWidgetId.current) {
-        return;
-      }
-
+    const clearTimers = () => {
       if (pollTimer !== null) {
         window.clearInterval(pollTimer);
         pollTimer = null;
       }
+      if (loadTimeout !== null) {
+        window.clearTimeout(loadTimeout);
+        loadTimeout = null;
+      }
+    };
+
+    const renderWidget = () => {
+      if (isCancelled) return;
+      const turnstile = getTurnstile();
+      if (!turnstile || !turnstileRef.current || turnstileWidgetId.current) {
+        return;
+      }
+
+      clearTimers();
 
       try {
         turnstileWidgetId.current = turnstile.render(turnstileRef.current, {
@@ -122,72 +177,82 @@ const Login: React.FC = () => {
           'expired-callback': () => setCaptchaToken(null),
           'error-callback': (errorCode?: string | number) => {
             setCaptchaToken(null);
-            const code = errorCode ? String(errorCode) : '';
-            if (code === '110200') {
-              setCaptchaError(
-                'CAPTCHA error (110200): This domain is not in Cloudflare Turnstile allowed hostnames.'
-              );
-            } else if (code === '300030') {
-              setCaptchaError(
-                'CAPTCHA timed out (300030): Could not reach challenges.cloudflare.com. Check your network/DNS and retry.'
-              );
-            } else {
-              setCaptchaError(
-                `CAPTCHA verification error${code ? ` (${code})` : ''}. Please retry.`
-              );
-            }
+            setCaptchaError(formatTurnstileError(errorCode));
           },
         });
-      } catch (err: any) {
-        setCaptchaError(
-          err?.message || 'Failed to initialize Cloudflare Turnstile widget.'
-        );
+      } catch (err: unknown) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Failed to initialize Cloudflare Turnstile widget.';
+        setCaptchaError(message);
       }
     };
 
-    (window as any).__onTurnstileLoad = renderWidget;
+    const handleScriptError = () => {
+      if (isCancelled) return;
+      clearTimers();
+      const failedScript = document.querySelector<HTMLScriptElement>(
+        TURNSTILE_SCRIPT_SELECTOR
+      );
+      if (failedScript && !getTurnstile()) {
+        failedScript.remove();
+      }
+      setCaptchaError(
+        'Unable to reach challenges.cloudflare.com (DNS/network blocked). Please check your network and retry.'
+      );
+    };
+
+    turnstileWindow.__onTurnstileLoad = renderWidget;
 
     const existingScript = document.querySelector<HTMLScriptElement>(
-      'script[src*="challenges.cloudflare.com/turnstile/v0/api.js"]'
+      TURNSTILE_SCRIPT_SELECTOR
     );
+    let attachedScript: HTMLScriptElement | null = null;
 
-    if ((window as any).turnstile) {
+    if (getTurnstile()) {
       renderWidget();
     } else {
+      const targetScript = existingScript ?? document.createElement('script');
+      attachedScript = targetScript;
+      targetScript.addEventListener('error', handleScriptError);
+
       if (!existingScript) {
-        const script = document.createElement('script');
-        script.src =
-          'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=__onTurnstileLoad';
-        script.async = true;
-        script.defer = true;
-        script.onerror = () => {
-          if (!isCancelled) {
-            script.remove();
-            setCaptchaError(
-              'Unable to reach challenges.cloudflare.com (DNS/network blocked). Please check your network and retry.'
-            );
-          }
-        };
-        document.head.appendChild(script);
+        targetScript.src = TURNSTILE_SCRIPT_SRC;
+        targetScript.async = true;
+        targetScript.defer = true;
+        document.head.appendChild(targetScript);
       }
 
       pollTimer = window.setInterval(() => {
-        if ((window as any).turnstile) {
+        if (getTurnstile()) {
           renderWidget();
         }
       }, 150);
+
+      loadTimeout = window.setTimeout(() => {
+        if (!isCancelled && !getTurnstile()) {
+          handleScriptError();
+        }
+      }, TURNSTILE_LOAD_TIMEOUT_MS);
     }
 
     return () => {
       isCancelled = true;
-      if (pollTimer !== null) {
-        window.clearInterval(pollTimer);
+      clearTimers();
+      if (attachedScript) {
+        attachedScript.removeEventListener('error', handleScriptError);
       }
-      if ((window as any).__onTurnstileLoad === renderWidget) {
-        delete (window as any).__onTurnstileLoad;
+      if (turnstileWindow.__onTurnstileLoad === renderWidget) {
+        delete turnstileWindow.__onTurnstileLoad;
       }
-      if ((window as any).turnstile && turnstileWidgetId.current) {
-        (window as any).turnstile.remove(turnstileWidgetId.current);
+      const turnstile = getTurnstile();
+      if (turnstile && turnstileWidgetId.current) {
+        try {
+          turnstile.remove(turnstileWidgetId.current);
+        } catch {
+          // Ignore removal errors on unmount
+        }
         turnstileWidgetId.current = null;
       }
     };
@@ -196,14 +261,15 @@ const Login: React.FC = () => {
   const handleRetryCaptcha = () => {
     setCaptchaError(null);
     setCaptchaToken(null);
-    if ((window as any).turnstile && turnstileWidgetId.current) {
-      (window as any).turnstile.reset(turnstileWidgetId.current);
+    const turnstile = getTurnstile();
+    if (turnstile && turnstileWidgetId.current) {
+      resetTurnstileWidget();
       return;
     }
     const existingScript = document.querySelector<HTMLScriptElement>(
-      'script[src*="challenges.cloudflare.com/turnstile/v0/api.js"]'
+      TURNSTILE_SCRIPT_SELECTOR
     );
-    if (existingScript && !(window as any).turnstile) {
+    if (existingScript && !turnstile) {
       existingScript.remove();
     }
     setCaptchaAttempt(prev => prev + 1);
