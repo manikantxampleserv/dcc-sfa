@@ -33,10 +33,6 @@ const generateTokens = (user: any) => {
     expiresIn: expiresInSeconds,
   });
 
-  // const refreshToken = jwt.sign({ id: user.id }, jwtConfig.secret, {
-  //   expiresIn: jwtConfig.refreshExpiresIn,
-  // });
-
   const refreshToken = jwt.sign(
     {
       id: user.id,
@@ -113,9 +109,6 @@ interface TurnstileVerifyResponse {
   'error-codes'?: string[];
 }
 
-/**
- * Verifies a Cloudflare Turnstile response token against Cloudflare's siteverify endpoint.
- */
 const verifyTurnstileToken = async (
   token: string,
   remoteIp?: string

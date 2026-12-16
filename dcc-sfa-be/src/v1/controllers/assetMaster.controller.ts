@@ -67,9 +67,6 @@ interface AssetMasterSerialized {
   } | null;
 }
 
-/**
- * Extracts a sanitized 3-character uppercase prefix from an asset name.
- */
 const buildAssetCodePrefix = (name: string): string => {
   const cleaned = name
     .trim()
@@ -79,9 +76,6 @@ const buildAssetCodePrefix = (name: string): string => {
   return cleaned || 'AST';
 };
 
-/**
- * Generates a unique sequential asset code (e.g. SAN-001) scoped to the asset name prefix.
- */
 const generateAssetCode = async (name: string): Promise<string> => {
   const prefix = buildAssetCodePrefix(name);
   const existingCodes = await prisma.asset_master.findMany({
@@ -106,7 +100,7 @@ const generateAssetCode = async (name: string): Promise<string> => {
   }
 
   logger.info(
-    `[AssetCode] Generating automatic code for name="${name}" prefix="${prefix}" matchingCodes=${existingCodes.length} maxNumber=${maxNumber}`
+    `Assetcode Generating automatic code for name="${name}" prefix="${prefix}" matchingCodes=${existingCodes.length} maxNumber=${maxNumber}`
   );
 
   let nextNumber = maxNumber + 1;
@@ -118,18 +112,18 @@ const generateAssetCode = async (name: string): Promise<string> => {
     });
     if (!existing) {
       logger.info(
-        `[AssetCode] Generated unique code "${candidate}" for name="${name}" (attempt ${attempt + 1})`
+        `Assetode Generated unique code "${candidate}" for name="${name}" (attempt ${attempt + 1})`
       );
       return candidate;
     }
     logger.warn(
-      `[AssetCode] Candidate "${candidate}" already exists (id=${existing.id}), retrying (attempt ${attempt + 1}/100)`
+      `Assetcod Candidate "${candidate}" already exists (id=${existing.id}), retrying (attempt ${attempt + 1}/100)`
     );
     nextNumber++;
   }
 
   logger.error(
-    `[AssetCode] Exhausted 100 attempts generating unique code for name="${name}" prefix="${prefix}"`
+    `AssetCode Exhausted 100 attempts generating unique code for name="${name}" prefix="${prefix}"`
   );
   throw new Error('Unable to generate unique asset code');
 };

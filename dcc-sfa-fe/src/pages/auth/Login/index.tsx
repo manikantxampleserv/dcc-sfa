@@ -111,13 +111,10 @@ const Login: React.FC = () => {
     if (turnstile && turnstileWidgetId.current) {
       try {
         turnstile.reset(turnstileWidgetId.current);
-      } catch {
-        // Ignore reset failures if the widget was unmounted
-      }
+      } catch {}
     }
   };
 
-  // Login mutation with React Query
   const loginMutation = useLogin({
     onSuccess: response => {
       if (response.success) {
@@ -144,6 +141,10 @@ const Login: React.FC = () => {
     let loadTimeout: number | null = null;
     const turnstileWindow = window as TurnstileWindow;
     const siteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY;
+    if (!siteKey) {
+      setCaptchaError('Turnstile site key is not configured.');
+      return;
+    }
 
     const clearTimers = () => {
       if (pollTimer !== null) {
@@ -250,9 +251,7 @@ const Login: React.FC = () => {
       if (turnstile && turnstileWidgetId.current) {
         try {
           turnstile.remove(turnstileWidgetId.current);
-        } catch {
-          // Ignore removal errors on unmount
-        }
+        } catch {}
         turnstileWidgetId.current = null;
       }
     };
@@ -275,9 +274,6 @@ const Login: React.FC = () => {
     setCaptchaAttempt(prev => prev + 1);
   };
 
-  /**
-   * Check if user is already authenticated
-   */
   useEffect(() => {
     if (tokenService.isAuthenticated()) {
       navigate(from, { replace: true });
