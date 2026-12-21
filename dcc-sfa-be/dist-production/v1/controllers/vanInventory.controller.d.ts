@@ -38,6 +38,26 @@ export declare const vanInventoryController: {
      */
     processApprovedVanInventoryStock(inventoryId: number, userId: number, requestData?: any): Promise<void>;
     /**
+     * Processes approved van inventory stock with deadlock/transient retry & backoff,
+     * persisting terminal failures to error_logs instead of silently swallowing them.
+     */
+    processApprovedVanInventoryStockWithRetry(inventoryId: number, userId: number, requestData?: any, options?: {
+        maxAttempts?: number;
+        baseDelayMs?: number;
+        requestId?: number | null;
+        path?: string;
+        method?: string;
+    }): Promise<{
+        success: boolean;
+        attempts: number;
+        error?: string;
+    }>;
+    /**
+     * Retries stock processing for an approved, non-cancelled van inventory record
+     * that does not yet have corresponding VAN_LOAD/VAN_UNLOAD stock movements.
+     */
+    reprocessApprovedVanInventoryStock(req: Request, res: Response): Promise<Response<any, Record<string, any>>>;
+    /**
      * Controller method to getSalespersonInventoryItems
      * @param req
      * @param res
