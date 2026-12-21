@@ -48,7 +48,9 @@ let isAssignmentRunning = false;
 
 export const runCustomerCategoryAssignment = async () => {
   if (isAssignmentRunning) {
-    logger.warn('Customer Category Assignment is already running. Skipping duplicate trigger.');
+    logger.warn(
+      'Customer Category Assignment is already running. Skipping duplicate trigger.'
+    );
     return { skipped: true };
   }
   isAssignmentRunning = true;
@@ -57,153 +59,152 @@ export const runCustomerCategoryAssignment = async () => {
 
   try {
     const startTime = new Date();
-        const results = {
-          totalProcessed: 0,
-          totalUpdated: 0,
-          totalUnchanged: 0,
-          totalFailed: 0,
-        };
+    const results = {
+      totalProcessed: 0,
+      totalUpdated: 0,
+      totalUnchanged: 0,
+      totalFailed: 0,
+    };
 
-        const categoryLevels = await prisma.customer_category.findMany({
+    const categoryLevels = await prisma.customer_category.findMany({
+      where: {
+        is_active: 'Y',
+      },
+      include: {
+        customer_category_condition_customer_category: {
           where: {
             is_active: 'Y',
           },
-          include: {
-            customer_category_condition_customer_category: {
-              where: {
-                is_active: 'Y',
-              },
-            },
-          },
-          orderBy: {
-            level: 'desc', // Highest tier evaluated first
-          },
+        },
+      },
+      orderBy: {
+        level: 'desc', // Highest tier evaluated first
+      },
+    });
+
+    const validCategories: CategoryLevel[] = categoryLevels
+      .filter(
+        (cat: any) =>
+          cat.customer_category_condition_customer_category.length > 0
+      )
+      .map((cat: any) => ({
+        id: cat.id,
+        categoryName: cat.category_name,
+        level: cat.level || 1,
+        logical_condition: cat.logical_condition || 'AND',
+        conditions: cat.customer_category_condition_customer_category.map(
+          (c: any) => ({
+            id: c.id,
+            condition_type: c.condition_type,
+            condition_operator: c.condition_operator,
+            threshold_value: Number(c.threshold_value || 0),
+            min_threshold_value:
+              c.min_threshold_value !== null
+                ? Number(c.min_threshold_value)
+                : null,
+            max_threshold_value:
+              c.max_threshold_value !== null
+                ? Number(c.max_threshold_value)
+                : null,
+            product_category_id: c.product_category_id,
+          })
+        ),
+      }));
+
+    if (validCategories.length === 0) {
+      logger.warn('No active customer categories found with conditions');
+      return;
+    }
+
+    logger.info(`Found ${validCategories.length} category levels`);
+
+    const lowestCategory = await getLowestCategory();
+
+    if (!lowestCategory) {
+      logger.warn('No active customer categories found');
+      return;
+    }
+
+    logger.info(
+      `Using lowest category: ${lowestCategory.category_name} (Level: ${lowestCategory.level})`
+    );
+
+    const customers = await prisma.customers.findMany({
+      where: {
+        is_active: 'Y',
+      },
+      select: {
+        id: true,
+        name: true,
+        customer_category_id: true,
+      },
+    });
+
+    logger.info(
+      `Fetching aggregated sales for ${customers.length} customers...`
+    );
+    const invoiceSalesData = await prisma.invoices.groupBy({
+      by: ['customer_id'],
+      where: {
+        invoices_customers: {
+          is_active: 'Y',
+        },
+        is_active: 'Y',
+      },
+      _sum: {
+        total_amount: true,
+      },
+      _count: {
+        id: true,
+      },
+    });
+
+    const metricsMap = new Map<number, CustomerMetrics>();
+    for (const invoice of invoiceSalesData) {
+      if (invoice.customer_id !== null) {
+        const totalSales = Number(invoice._sum?.total_amount || 0);
+        const orderCount = Number(invoice._count?.id || 0);
+        const averageOrderValue = orderCount > 0 ? totalSales / orderCount : 0;
+        metricsMap.set(invoice.customer_id, {
+          totalSales,
+          orderCount,
+          averageOrderValue,
         });
+      }
+    }
 
-        const validCategories: CategoryLevel[] = categoryLevels
-          .filter(
-            (cat: any) =>
-              cat.customer_category_condition_customer_category.length > 0
-          )
-          .map((cat: any) => ({
-            id: cat.id,
-            categoryName: cat.category_name,
-            level: cat.level || 1,
-            logical_condition: cat.logical_condition || 'AND',
-            conditions: cat.customer_category_condition_customer_category.map(
-              (c: any) => ({
-                id: c.id,
-                condition_type: c.condition_type,
-                condition_operator: c.condition_operator,
-                threshold_value: Number(c.threshold_value || 0),
-                min_threshold_value:
-                  c.min_threshold_value !== null
-                    ? Number(c.min_threshold_value)
-                    : null,
-                max_threshold_value:
-                  c.max_threshold_value !== null
-                    ? Number(c.max_threshold_value)
-                    : null,
-                product_category_id: c.product_category_id,
-              })
-            ),
-          }));
+    logger.info(`Pre-fetching existing grading records for quick lookup...`);
+    const existingGradings = await prisma.customer_category_grading.findMany({
+      select: {
+        id: true,
+        customer_id: true,
+        current_category_id: true,
+        upcoming_category_id: true,
+        change_type: true,
+        status: true,
+        action_taken: true,
+      },
+      orderBy: { id: 'desc' },
+    });
 
-        if (validCategories.length === 0) {
-          logger.warn(
-            'No active customer categories found with conditions'
-          );
-          return;
-        }
+    const gradingMap = new Map<number, any>();
+    for (const g of existingGradings) {
+      if (!gradingMap.has(g.customer_id)) {
+        gradingMap.set(g.customer_id, g);
+      }
+    }
+    logger.info(
+      `Loaded ${gradingMap.size} existing customer grading records into memory.`
+    );
 
-        logger.info(`Found ${validCategories.length} category levels`);
+    logger.info(`Processing ${customers.length} customers...`);
 
-        const lowestCategory = await getLowestCategory();
-
-        if (!lowestCategory) {
-          logger.warn('No active customer categories found');
-          return;
-        }
-
-        logger.info(
-          `Using lowest category: ${lowestCategory.category_name} (Level: ${lowestCategory.level})`
-        );
-
-        const customers = await prisma.customers.findMany({
-          where: {
-            is_active: 'Y',
-          },
-          select: {
-            id: true,
-            name: true,
-            customer_category_id: true,
-          },
-        });
-
-        logger.info(
-          `Fetching aggregated sales for ${customers.length} customers...`
-        );
-        const invoiceSalesData = await prisma.invoices.groupBy({
-          by: ['customer_id'],
-          where: {
-            invoices_customers: {
-              is_active: 'Y',
-            },
-            is_active: 'Y',
-          },
-          _sum: {
-            total_amount: true,
-          },
-          _count: {
-            id: true,
-          },
-        });
-
-        const metricsMap = new Map<number, CustomerMetrics>();
-        for (const invoice of invoiceSalesData) {
-          if (invoice.customer_id !== null) {
-            const totalSales = Number(invoice._sum?.total_amount || 0);
-            const orderCount = Number(invoice._count?.id || 0);
-            const averageOrderValue =
-              orderCount > 0 ? totalSales / orderCount : 0;
-            metricsMap.set(invoice.customer_id, {
-              totalSales,
-              orderCount,
-              averageOrderValue,
-            });
-          }
-        }
-
-        logger.info(`Pre-fetching existing grading records for quick lookup...`);
-        const existingGradings = await prisma.customer_category_grading.findMany({
-          select: {
-            id: true,
-            customer_id: true,
-            current_category_id: true,
-            upcoming_category_id: true,
-            change_type: true,
-            status: true,
-            action_taken: true,
-          },
-          orderBy: { id: 'desc' },
-        });
-
-        const gradingMap = new Map<number, any>();
-        for (const g of existingGradings) {
-          if (!gradingMap.has(g.customer_id)) {
-            gradingMap.set(g.customer_id, g);
-          }
-        }
-        logger.info(`Loaded ${gradingMap.size} existing customer grading records into memory.`);
-
-        logger.info(`Processing ${customers.length} customers...`);
-
-        // Process in chunks of 50 to maximize throughput and avoid serial network latency
-        const CHUNK_SIZE = 50;
-        for (let i = 0; i < customers.length; i += CHUNK_SIZE) {
-          const chunk = customers.slice(i, i + CHUNK_SIZE);
-          await Promise.all(
-            chunk.map(async customer => {
+    // Process in chunks of 50 to maximize throughput and avoid serial network latency
+    const CHUNK_SIZE = 50;
+    for (let i = 0; i < customers.length; i += CHUNK_SIZE) {
+      const chunk = customers.slice(i, i + CHUNK_SIZE);
+      await Promise.all(
+        chunk.map(async customer => {
           results.totalProcessed++;
 
           try {
@@ -348,25 +349,25 @@ export const runCustomerCategoryAssignment = async () => {
             results.totalFailed++;
             logger.error(`${customer.name}: ${error.message}`);
           }
-            })
-          );
-        }
-        const endTime = new Date();
-        const duration = (endTime.getTime() - startTime.getTime()) / 1000;
+        })
+      );
+    }
+    const endTime = new Date();
+    const duration = (endTime.getTime() - startTime.getTime()) / 1000;
 
-        logger.info('Customer Category Assignment Completed');
-        logger.info(`Duration: ${duration}s`);
-        logger.info(
-          `Summary: processed: ${results.totalProcessed}, requestsCreated: ${results.totalUpdated}, unchanged: ${results.totalUnchanged}, failed: ${results.totalFailed}`
-        );
-        return { ...results, duration };
-      } catch (error: any) {
-        logger.error('Customer Category Assignment Failed');
-        logger.error('Error:', error.message);
-        throw error;
-      } finally {
-        isAssignmentRunning = false;
-      }
+    logger.info('Customer Category Assignment Completed');
+    logger.info(`Duration: ${duration}s`);
+    logger.info(
+      `Summary: processed: ${results.totalProcessed}, requestsCreated: ${results.totalUpdated}, unchanged: ${results.totalUnchanged}, failed: ${results.totalFailed}`
+    );
+    return { ...results, duration };
+  } catch (error: any) {
+    logger.error('Customer Category Assignment Failed');
+    logger.error('Error:', error.message);
+    throw error;
+  } finally {
+    isAssignmentRunning = false;
+  }
 };
 
 export const scheduleCustomerCategoryAssignment = async () => {
@@ -392,11 +393,18 @@ export const scheduleCustomerCategoryAssignment = async () => {
       try {
         await runCustomerCategoryAssignment();
       } catch (err: any) {
-        logger.error('Scheduled customer category assignment error:', err.message);
+        logger.error(
+          'Scheduled customer category assignment error:',
+          err.message
+        );
       }
     },
     {
-      timezone: process.env.TIMEZONE || 'Asia/Kolkata',
+      timezone:
+        process.env.TIMEZONE ||
+        process.env.TZ ||
+        Intl.DateTimeFormat().resolvedOptions().timeZone ||
+        'UTC',
     }
   );
 };
@@ -459,7 +467,6 @@ export async function assignLowestCategoryToUncategorizedCustomers() {
             },
           });
         });
-
         updated++;
       } catch (error: any) {
         failed++;

@@ -17,6 +17,12 @@ import StatsCard from 'shared/StatsCard';
 import Table, { type TableColumn } from 'shared/Table';
 import { fmtPct } from '../../commission/commissionUtils';
 
+const getMonthString = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+
+const getNextMonthString = (date = new Date()) =>
+  getMonthString(new Date(date.getFullYear(), date.getMonth() + 1, 1));
+
 const CommissionCampaignsPage: React.FC = () => {
   const { data, isLoading } = useCommissionCampaigns();
   const saveMutation = useSaveCommissionCampaign();
@@ -33,10 +39,10 @@ const CommissionCampaignsPage: React.FC = () => {
   const [editing, setEditing] = useState<CommissionCampaign | null>(null);
 
   const [name, setName] = useState('');
-  const [effectiveMonth, setEffectiveMonth] = useState(
-    new Date().toISOString().slice(0, 7)
+  const [effectiveMonth, setEffectiveMonth] = useState(() =>
+    getMonthString(new Date())
   );
-  const [endMonth, setEndMonth] = useState('');
+  const [endMonth, setEndMonth] = useState(() => getNextMonthString());
   const [status, setStatus] = useState<'Draft' | 'Approved'>('Draft');
   const [targetGroupsStr, setTargetGroupsStr] = useState('All');
   const [scopeWhere, setScopeWhere] = useState('All');
@@ -65,8 +71,8 @@ const CommissionCampaignsPage: React.FC = () => {
   const openCreate = () => {
     setEditing(null);
     setName('');
-    setEffectiveMonth(new Date().toISOString().slice(0, 7));
-    setEndMonth('');
+    setEffectiveMonth(getMonthString(new Date()));
+    setEndMonth(getNextMonthString());
     setStatus('Draft');
     setTargetGroupsStr('All');
     setScopeWhere('All');

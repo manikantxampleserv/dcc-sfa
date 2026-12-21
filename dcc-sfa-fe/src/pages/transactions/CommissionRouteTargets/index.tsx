@@ -249,10 +249,12 @@ const CommissionRouteTargetsPage: React.FC = () => {
           <table className="min-w-full text-xs">
             <thead className="bg-gray-50 text-gray-700 border-b border-gray-200">
               <tr>
-                <th className="px-3 py-3 text-left font-semibold sticky left-0 bg-gray-50">
+                <th className="px-3 py-3 text-left font-semibold sticky left-0 z-10 w-[120px] min-w-[120px] bg-gray-50">
                   Zone
                 </th>
-                <th className="px-3 py-3 text-left font-semibold">Route</th>
+                <th className="px-3 py-3 text-left font-semibold sticky left-[120px] z-10 bg-gray-50 border-r border-gray-200">
+                  Route
+                </th>
                 {targetGroups.map(tg => (
                   <th
                     key={tg.id}
@@ -265,12 +267,12 @@ const CommissionRouteTargetsPage: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-gray-100">
               {filteredRoutes.map(r => (
-                <tr key={r.id} className="hover:bg-gray-50">
-                  <td className="px-3 py-2 text-gray-600 whitespace-nowrap sticky left-0 bg-white">
+                <tr key={r.id} className="group hover:bg-gray-50">
+                  <td className="px-3 py-2 text-gray-600 whitespace-nowrap sticky left-0 z-10 w-[120px] min-w-[120px] bg-white group-hover:bg-gray-50">
                     {r.zone}
                   </td>
-                  <td className="px-3 py-2 font-semibold text-gray-900 whitespace-nowrap">
-                    {r.code}
+                  <td className="px-3 py-2 font-semibold text-gray-900 whitespace-nowrap sticky left-[120px] z-10 bg-white group-hover:bg-gray-50 border-r border-gray-200">
+                    {r.name}
                   </td>
                   {targetGroups.map(tg => {
                     const key = `${r.id}:${tg.id}`;

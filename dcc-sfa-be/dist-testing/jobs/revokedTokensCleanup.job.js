@@ -67,7 +67,10 @@ const scheduleRevokedTokensCleanup = () => {
             logger_1.default.error(`[RevokedTokensCleanupCron] Failed to delete revoked tokens: ${error instanceof Error ? error.message : error}`);
         }
     }, {
-        timezone: process.env.TIMEZONE || 'Asia/Kolkata',
+        timezone: process.env.TIMEZONE ||
+            process.env.TZ ||
+            Intl.DateTimeFormat().resolvedOptions().timeZone ||
+            'UTC',
     });
     logger_1.default.info('[RevokedTokensCleanupCron] Revoked tokens cleanup cron job registered (0 2 * * *).');
 };

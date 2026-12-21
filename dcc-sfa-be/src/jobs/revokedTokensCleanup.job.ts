@@ -80,7 +80,11 @@ export const scheduleRevokedTokensCleanup = (): void => {
       }
     },
     {
-      timezone: process.env.TIMEZONE || 'Asia/Kolkata',
+      timezone:
+        process.env.TIMEZONE ||
+        process.env.TZ ||
+        Intl.DateTimeFormat().resolvedOptions().timeZone ||
+        'UTC',
     }
   );
 

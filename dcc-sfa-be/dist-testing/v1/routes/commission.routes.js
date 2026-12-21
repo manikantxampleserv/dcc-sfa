@@ -1,0 +1,28 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const auth_middleware_1 = require("../../middlewares/auth.middleware");
+const commission_controller_1 = require("../controllers/commission.controller");
+const router = (0, express_1.Router)();
+router.use(auth_middleware_1.authenticateToken);
+router.get('/settings', commission_controller_1.commissionController.getSettings);
+router.post('/settings', commission_controller_1.commissionController.createSetting);
+router.put('/settings/:id', commission_controller_1.commissionController.updateSetting);
+router.delete('/settings/:id', commission_controller_1.commissionController.deleteSetting);
+router.get('/campaigns', commission_controller_1.commissionController.getCampaigns);
+router.post('/campaigns', commission_controller_1.commissionController.createCampaign);
+router.put('/campaigns/:id', commission_controller_1.commissionController.updateCampaign);
+router.delete('/campaigns/:id', commission_controller_1.commissionController.deleteCampaign);
+router.get('/org', commission_controller_1.commissionController.getOrgOverview);
+router.get('/targets', commission_controller_1.commissionController.getRouteTargets);
+router.post('/targets/bulk', commission_controller_1.commissionController.upsertRouteTargets);
+router.get('/runs', commission_controller_1.commissionController.getRuns);
+router.get('/runs/detail', commission_controller_1.commissionController.getRunByMonth);
+router.post('/runs/calculate', commission_controller_1.commissionController.calculateRun);
+router.post('/runs/approve', commission_controller_1.commissionController.approveRun);
+router.get('/reports/route-performance', commission_controller_1.commissionController.getRoutePerformanceReport);
+router.get('/reports/salesman-payout', commission_controller_1.commissionController.getSalesmanPayoutReport);
+router.get('/reports/supervisor-commission', commission_controller_1.commissionController.getSupervisorCommissionReport);
+router.get('/reports/summary', commission_controller_1.commissionController.getCommissionSummaryReport);
+exports.default = router;
+//# sourceMappingURL=commission.routes.js.map

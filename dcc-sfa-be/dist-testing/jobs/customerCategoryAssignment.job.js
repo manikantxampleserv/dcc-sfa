@@ -339,7 +339,10 @@ const scheduleCustomerCategoryAssignment = async () => {
             logger_1.default.error('Scheduled customer category assignment error:', err.message);
         }
     }, {
-        timezone: process.env.TIMEZONE || 'Asia/Kolkata',
+        timezone: process.env.TIMEZONE ||
+            process.env.TZ ||
+            Intl.DateTimeFormat().resolvedOptions().timeZone ||
+            'UTC',
     });
 };
 exports.scheduleCustomerCategoryAssignment = scheduleCustomerCategoryAssignment;
