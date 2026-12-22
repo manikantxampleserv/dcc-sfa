@@ -1308,19 +1308,53 @@ export const createRequest = async (data: {
           try {
             const { vanInventoryController } =
               await import('./vanInventory.controller');
-            await vanInventoryController.processApprovedVanInventoryStock(
-              Number(data.reference_id),
-              data.createdby,
-              data.request_data ? JSON.parse(data.request_data) : null
-            );
-            console.log(
-              `Completed auto-approved stock processing for VAN_INVENTORY ${data.reference_id}`
-            );
+            const parsedRequestData = data.request_data
+              ? JSON.parse(data.request_data)
+              : null;
+            const processingResult =
+              await vanInventoryController.processApprovedVanInventoryStockWithRetry(
+                Number(data.reference_id),
+                data.createdby,
+                parsedRequestData,
+                {
+                  requestId: approvedRequest.id,
+                  path: 'AUTO_APPROVE/VAN_INVENTORY',
+                  method: 'POST',
+                }
+              );
+            if (processingResult.success) {
+              console.log(
+                `Completed auto-approved stock processing for VAN_INVENTORY ${data.reference_id} in ${processingResult.attempts} attempt(s)`
+              );
+            } else {
+              console.error(
+                `Auto-approved stock processing failed for VAN_INVENTORY ${data.reference_id} after ${processingResult.attempts} attempt(s): ${processingResult.error}`
+              );
+            }
           } catch (err) {
             console.error(
               'Error processing auto-approved van inventory stock:',
               err
             );
+            try {
+              const msg = err instanceof Error ? err.message : String(err);
+              await prisma.error_logs.create({
+                data: {
+                  message: msg.length > 950 ? `${msg.substring(0, 947)}...` : msg,
+                  stack: err instanceof Error ? err.stack || null : null,
+                  path: 'AUTO_APPROVE/VAN_INVENTORY',
+                  method: 'POST',
+                  body: JSON.stringify({
+                    context: 'VAN_INVENTORY_STOCK_PROCESSING',
+                    van_inventory_id: Number(data.reference_id),
+                    request_id: approvedRequest.id,
+                  }),
+                  user_id: Number(data.createdby) || null,
+                },
+              });
+            } catch (logErr) {
+              console.error('Failed to write error_logs entry:', logErr);
+            }
           }
         });
       }
@@ -3326,6 +3360,11 @@ export const requestsController = {
           timeout: 120000,
         }
       );
+      let stockProcessingResult: {
+        success: boolean;
+        attempts: number;
+        error?: string;
+      } | null = null;
       if (result.status === 'fully_approved' && 'request' in result) {
         if (
           result.request.request_type === 'VAN_INVENTORY' &&
@@ -3337,40 +3376,57 @@ export const requestsController = {
           try {
             const { vanInventoryController } =
               await import('./vanInventory.controller');
-            await vanInventoryController.processApprovedVanInventoryStock(
-              result.request.reference_id,
-              userId,
-              result.request.request_data
-                ? JSON.parse(result.request.request_data)
-                : null
-            );
-            console.log(
-              `Completed stock processing for approved VAN_INVENTORY request ${result.request.reference_id}`
-            );
-          } catch (err) {
-            console.error(
-              'Error processing approved van inventory stock, retrying once in 1s...',
-              err
-            );
-            await new Promise(resolve => setTimeout(resolve, 1000));
-            try {
-              const { vanInventoryController } =
-                await import('./vanInventory.controller');
-              await vanInventoryController.processApprovedVanInventoryStock(
+            const parsedRequestData = result.request.request_data
+              ? JSON.parse(result.request.request_data)
+              : null;
+            stockProcessingResult =
+              await vanInventoryController.processApprovedVanInventoryStockWithRetry(
                 result.request.reference_id,
                 userId,
-                result.request.request_data
-                  ? JSON.parse(result.request.request_data)
-                  : null
+                parsedRequestData,
+                {
+                  requestId: result.request.id,
+                  path: req.originalUrl || req.path,
+                  method: req.method,
+                }
               );
+            if (stockProcessingResult.success) {
               console.log(
-                `Retry succeeded: completed stock processing for approved VAN_INVENTORY request ${result.request.reference_id}`
+                `Completed stock processing for approved VAN_INVENTORY request ${result.request.reference_id} in ${stockProcessingResult.attempts} attempt(s)`
               );
-            } catch (retryErr) {
+            } else {
               console.error(
-                'Retry also failed for approved van inventory stock:',
-                retryErr
+                `Stock processing failed for approved VAN_INVENTORY request ${result.request.reference_id} after ${stockProcessingResult.attempts} attempt(s): ${stockProcessingResult.error}`
               );
+            }
+          } catch (err) {
+            console.error(
+              'Unexpected error invoking stock processing for approved VAN_INVENTORY:',
+              err
+            );
+            const msg = err instanceof Error ? err.message : String(err);
+            stockProcessingResult = {
+              success: false,
+              attempts: 1,
+              error: msg,
+            };
+            try {
+              await prisma.error_logs.create({
+                data: {
+                  message: msg.length > 950 ? `${msg.substring(0, 947)}...` : msg,
+                  stack: err instanceof Error ? err.stack || null : null,
+                  path: (req.originalUrl || req.path || '').substring(0, 500),
+                  method: req.method,
+                  body: JSON.stringify({
+                    context: 'VAN_INVENTORY_STOCK_PROCESSING',
+                    van_inventory_id: result.request.reference_id,
+                    request_id: result.request.id,
+                  }),
+                  user_id: Number(userId) || null,
+                },
+              });
+            } catch (logErr) {
+              console.error('Failed to write error_logs entry:', logErr);
             }
           }
         }
@@ -3573,8 +3629,25 @@ export const requestsController = {
           console.error('Error sending approval email:', emailError);
         }
 
+        if (stockProcessingResult && !stockProcessingResult.success) {
+          return res.status(200).json({
+            message:
+              'Request approved, but van stock processing failed and requires retry.',
+            stock_processing_status: 'failed',
+            stock_processing_error: stockProcessingResult.error,
+            stock_processing_attempts: stockProcessingResult.attempts,
+            van_inventory_id: result.request.reference_id,
+          });
+        }
+
         return res.status(200).json({
           message: 'Request approved successfully.',
+          ...(stockProcessingResult
+            ? {
+                stock_processing_status: 'completed',
+                stock_processing_attempts: stockProcessingResult.attempts,
+              }
+            : {}),
         });
       }
       if (result.status === 'rejected' && 'request' in result) {

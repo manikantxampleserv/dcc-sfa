@@ -107,6 +107,14 @@ router.post(
   vanInventoryController.getBulkProductBatches
 );
 router.post(
+  '/van-inventory/:id/reprocess-stock',
+  authenticateToken,
+  auditUpdate('van_inventory'),
+  requirePermission([{ module: 'van-stock', action: 'update' }]),
+  vanInventoryController.reprocessApprovedVanInventoryStock
+);
+
+router.post(
   '/van-inventory/unload',
   authenticateToken,
   auditUpdate('van_inventory'),
