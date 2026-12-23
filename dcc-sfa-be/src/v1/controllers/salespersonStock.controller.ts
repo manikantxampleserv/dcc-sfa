@@ -101,12 +101,24 @@ export const salespersonStockController = {
         salespersonIdNum
       );
 
-      const totalVanInventories = await prisma.van_inventory.count({
-        where: {
-          user_id: { in: targetSalespersonIds },
-          is_active: 'Y',
-        },
-      });
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+
+      const [totalVanInventories, todayInvoicesCount] = await Promise.all([
+        prisma.van_inventory.count({
+          where: {
+            user_id: { in: targetSalespersonIds },
+            is_active: 'Y',
+          },
+        }),
+        prisma.invoices.count({
+          where: {
+            salesperson_id: { in: targetSalespersonIds },
+            invoice_date: { gte: todayStart },
+            is_active: 'Y',
+          },
+        }),
+      ]);
 
       let parsedDepotId: number | null = null;
       if (depot_id) {
@@ -416,6 +428,7 @@ export const salespersonStockController = {
               .join(', ') || null,
           combined_salesperson_ids: targetSalespersonIds,
           total_van_inventories: totalVanInventories,
+          today_invoices: todayInvoicesCount,
           total_products: products.length,
           total_quantity: totalRemainingQty,
           total_remaining_quantity: totalRemainingQty,
@@ -747,7 +760,7 @@ async function handleAllSalespersons(
       user_role: { select: { name: true } },
       sub_inventory_users: {
         where: { is_active: 'Y' },
-        select: { name: true },
+        select: { id: true, name: true },
       },
       user_depot: {
         select: {
@@ -779,6 +792,43 @@ async function handleAllSalespersons(
   let overallSerials = 0;
 
   const allSalespersonIds = allSalespersons.map(sp => sp.id);
+
+  const containerSubUsers = await prisma.van_inventory.findMany({
+    where: {
+      user_id: { in: allSalespersonIds },
+      sale_type: 'container',
+      is_active: 'Y',
+      status: 'A',
+    },
+    select: {
+      user_id: true,
+      van_inventory_sub_users: {
+        where: { is_active: 'Y' },
+        select: { user_id: true },
+      },
+    },
+  });
+
+  const linkedIdsByMain = new Map<number, Set<number>>();
+  const allRelevantSalespersonIds = new Set<number>();
+
+  for (const sp of allSalespersons) {
+    const groupIds = new Set<number>([sp.id]);
+    for (const sub of sp.sub_inventory_users || []) {
+      groupIds.add(sub.id);
+    }
+    linkedIdsByMain.set(sp.id, groupIds);
+    groupIds.forEach(id => allRelevantSalespersonIds.add(id));
+  }
+
+  for (const inv of containerSubUsers) {
+    const groupIds = linkedIdsByMain.get(inv.user_id);
+    if (!groupIds) continue;
+    for (const sub of inv.van_inventory_sub_users || []) {
+      groupIds.add(sub.user_id);
+      allRelevantSalespersonIds.add(sub.user_id);
+    }
+  }
 
   /** Bulk fetch van inventory counts */
   const vanInventoriesCounts = await prisma.van_inventory.groupBy({
@@ -829,7 +879,7 @@ async function handleAllSalespersons(
   const todayInvoicesCounts = await prisma.invoices.groupBy({
     by: ['salesperson_id'],
     where: {
-      salesperson_id: { in: allSalespersonIds },
+      salesperson_id: { in: Array.from(allRelevantSalespersonIds) },
       invoice_date: { gte: todayDate },
       is_active: 'Y',
     },
@@ -880,7 +930,11 @@ async function handleAllSalespersons(
 
     if (totalQty === 0 && totalBaseQty === 0) continue;
 
-    const todayInvoicesCount = todayInvoicesCountMap.get(sp.id) || 0;
+    const groupIds = linkedIdsByMain.get(sp.id) || new Set([sp.id]);
+    let todayInvoicesCount = 0;
+    for (const uid of groupIds) {
+      todayInvoicesCount += todayInvoicesCountMap.get(uid) || 0;
+    }
 
     productStockMap.forEach((_, pid) => overallProducts.add(pid));
     overallTotalQty += totalQty;

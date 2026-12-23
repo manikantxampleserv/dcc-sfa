@@ -32,8 +32,8 @@ const ApprovalsSidebar: React.FC<ApprovalsSidebarProps> = ({
     {
       enabled: open,
       refetchOnMount: 'always',
-      refetchOnWindowFocus: true,
-      refetchInterval: open ? 10000 : false,
+      refetchOnWindowFocus: false,
+      refetchInterval: open ? 30000 : false,
     }
   );
 

@@ -748,23 +748,30 @@ async function processVanInventoryItems(tx, inventory, items, userId, loadingTyp
     }
 }
 async function getContainerOwnerAndSelf(tx, userId) {
+    const resultIds = new Set([userId]);
     const user = await tx.users.findUnique({
         where: { id: userId },
         select: { sub_inventory_parent_id: true, is_active: true },
     });
     if (user && user.is_active === 'Y') {
         if (user.sub_inventory_parent_id) {
-            return Array.from(new Set([user.sub_inventory_parent_id, userId]));
+            resultIds.add(user.sub_inventory_parent_id);
         }
-        const subUsers = await tx.users.findMany({
-            where: { sub_inventory_parent_id: userId, is_active: 'Y' },
-            select: { id: true },
-        });
-        if (subUsers.length > 0) {
-            return Array.from(new Set([userId, ...subUsers.map((su) => su.id)]));
+        else {
+            const subUsers = await tx.users.findMany({
+                where: { sub_inventory_parent_id: userId, is_active: 'Y' },
+                select: { id: true },
+            });
+            for (const su of subUsers) {
+                resultIds.add(su.id);
+            }
         }
     }
-    return [userId];
+    const containerGroupIds = await getContainerGroupUsers(tx, userId);
+    for (const id of containerGroupIds) {
+        resultIds.add(id);
+    }
+    return Array.from(resultIds);
 }
 async function validateAndGetLocationId(tx, locationId) {
     if (!locationId) {

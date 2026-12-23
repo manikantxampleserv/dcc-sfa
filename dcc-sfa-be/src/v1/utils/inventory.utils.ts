@@ -913,6 +913,8 @@ export async function getContainerOwnerAndSelf(
   tx: any,
   userId: number
 ): Promise<number[]> {
+  const resultIds = new Set<number>([userId]);
+
   const user = await tx.users.findUnique({
     where: { id: userId },
     select: { sub_inventory_parent_id: true, is_active: true },
@@ -920,17 +922,24 @@ export async function getContainerOwnerAndSelf(
 
   if (user && user.is_active === 'Y') {
     if (user.sub_inventory_parent_id) {
-      return Array.from(new Set([user.sub_inventory_parent_id, userId]));
-    }
-    const subUsers = await tx.users.findMany({
-      where: { sub_inventory_parent_id: userId, is_active: 'Y' },
-      select: { id: true },
-    });
-    if (subUsers.length > 0) {
-      return Array.from(new Set([userId, ...subUsers.map((su: any) => su.id)]));
+      resultIds.add(user.sub_inventory_parent_id);
+    } else {
+      const subUsers = await tx.users.findMany({
+        where: { sub_inventory_parent_id: userId, is_active: 'Y' },
+        select: { id: true },
+      });
+      for (const su of subUsers) {
+        resultIds.add(su.id);
+      }
     }
   }
-  return [userId];
+
+  const containerGroupIds = await getContainerGroupUsers(tx, userId);
+  for (const id of containerGroupIds) {
+    resultIds.add(id);
+  }
+
+  return Array.from(resultIds);
 }
 
 export async function validateAndGetLocationId(

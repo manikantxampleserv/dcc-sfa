@@ -49,6 +49,7 @@ const createApp = async () => {
     app.use((0, cors_1.default)({
         origin: (_origin, callback) => callback(null, true),
         credentials: true,
+        maxAge: 86400,
     }));
     app.use(response_middleware_1.responseHandler);
     app.use(errorLogger_middleware_1.errorLogger);

@@ -30,9 +30,6 @@ const generateTokens = (user) => {
     const accessToken = jsonwebtoken_1.default.sign(payload, jwt_config_1.jwtConfig.secret, {
         expiresIn: expiresInSeconds,
     });
-    // const refreshToken = jwt.sign({ id: user.id }, jwtConfig.secret, {
-    //   expiresIn: jwtConfig.refreshExpiresIn,
-    // });
     const refreshToken = jsonwebtoken_1.default.sign({
         id: user.id,
         sessionExpiresAt: expiresAt.getTime(),
@@ -86,9 +83,55 @@ const register = async (req, res) => {
     }
 };
 exports.register = register;
+const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+const TURNSTILE_TIMEOUT_MS = 10_000;
+const verifyTurnstileToken = async (token, remoteIp) => {
+    const secretKey = process.env.TURNSTILE_SECRET_KEY;
+    if (!secretKey) {
+        console.error('TURNSTILE_SECRET_KEY is not configured');
+        return false;
+    }
+    try {
+        const formData = new URLSearchParams();
+        formData.append('secret', secretKey);
+        formData.append('response', token);
+        if (remoteIp && remoteIp !== 'Unknown') {
+            formData.append('remoteip', remoteIp);
+        }
+        const response = await fetch(TURNSTILE_VERIFY_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: formData.toString(),
+            signal: AbortSignal.timeout(TURNSTILE_TIMEOUT_MS),
+        });
+        if (!response.ok) {
+            console.warn(`Turnstile siteverify HTTP error: ${response.status} ${response.statusText}`);
+            return false;
+        }
+        const data = (await response.json());
+        if (!data.success) {
+            console.warn('Turnstile verification failed:', data['error-codes'] ?? []);
+            return false;
+        }
+        return true;
+    }
+    catch (error) {
+        console.error('Turnstile verification error:', error);
+        return false;
+    }
+};
 const login = async (req, res) => {
     try {
-        const { email, username, password, platform, version, app_version } = req.body;
+        const { email, username, password, platform, version, app_version, captchaToken, } = req.body;
+        if (platform === 'web') {
+            if (!captchaToken || typeof captchaToken !== 'string') {
+                return res.error('CAPTCHA verification is required', 400);
+            }
+            const isCaptchaValid = await verifyTurnstileToken(captchaToken, (0, ipUtils_1.getClientIP)(req));
+            if (!isCaptchaValid) {
+                return res.error('CAPTCHA verification failed. Please try again.', 400);
+            }
+        }
         if (!password) {
             return res.error('Password is required', 400);
         }
