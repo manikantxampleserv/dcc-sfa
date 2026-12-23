@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { Prisma } from '@prisma/client';
 import { generateEmailContent } from '../../utils/emailTemplates';
 import templateKeyMap from '../../utils/templateKeyMap';
 import { sendEmail } from '../../utils/mailer';
@@ -3152,7 +3153,6 @@ export const requestsController = {
                     },
                   });
 
-                  // Reject pending approval rows
                   const requestIds = (
                     await tx.sfa_d_requests.findMany({
                       where: {
@@ -3854,94 +3854,102 @@ export const requestsController = {
         return res.status(401).json({ message: 'User not authenticated' });
       }
 
-      const pageNum = parseInt(page as string);
-      const limitNum = parseInt(limit as string);
+      const pageNum = Math.max(1, parseInt(page as string, 10) || 1);
+      const limitNum = Math.min(
+        Math.max(1, parseInt(limit as string, 10) || 10),
+        200
+      );
       const skip = (pageNum - 1) * limitNum;
 
-      const approvalWhere: any = {
-        approver_id: userId,
-      };
+      const statusParam =
+        typeof status === 'string' && status !== 'all' ? status : undefined;
+      const requestTypeParam =
+        typeof request_type === 'string' && request_type !== 'all'
+          ? request_type
+          : undefined;
+      const searchLower =
+        typeof search === 'string' && search.trim()
+          ? search.trim().toLowerCase()
+          : '';
 
-      if (status && status !== 'all') {
-        approvalWhere.status = status as string;
+   
+      const whereClauses: Prisma.Sql[] = [
+        Prisma.sql`a.approver_id = ${userId}`,
+        Prisma.sql`NOT (a.status = 'P' AND (r.status = 'R' OR UPPER(ISNULL(r.overall_status, '')) = 'REJECTED'))`,
+        Prisma.sql`NOT EXISTS (
+          SELECT 1
+          FROM sfa_d_request_approvals prev
+          WHERE prev.request_id = a.request_id
+            AND prev.status <> 'A'
+            AND prev.sequence < a.sequence
+        )`,
+      ];
+
+      if (statusParam) {
+        whereClauses.push(Prisma.sql`a.status = ${statusParam}`);
+      }
+      if (requestTypeParam) {
+        whereClauses.push(Prisma.sql`r.request_type = ${requestTypeParam}`);
       }
 
-      const myApprovals = await prisma.sfa_d_request_approvals.findMany({
-        where: approvalWhere,
-        include: {
-          sfa_d_requests_approvals_request: {
-            include: {
-              sfa_d_requests_requester: {
-                select: {
-                  id: true,
-                  name: true,
-                  email: true,
-                  employee_id: true,
+      const eligibleRows = await prisma.$queryRaw<
+        Array<{
+          approval_id: number;
+          request_id: number;
+          approval_status: string;
+          request_status: string;
+          createdate: Date | null;
+        }>
+      >(Prisma.sql`
+        SELECT
+          a.id AS approval_id,
+          a.request_id,
+          a.status AS approval_status,
+          r.status AS request_status,
+          a.createdate
+        FROM sfa_d_request_approvals a
+        INNER JOIN sfa_d_requests r ON r.id = a.request_id
+        WHERE ${Prisma.join(whereClauses, ' AND ')}
+        ORDER BY a.createdate DESC
+      `);
+
+      const hydrateApprovals = async (approvalIds: number[]) => {
+        if (approvalIds.length === 0) return [];
+
+        const rows = await prisma.sfa_d_request_approvals.findMany({
+          where: { id: { in: approvalIds } },
+          include: {
+            sfa_d_requests_approvals_request: {
+              include: {
+                sfa_d_requests_requester: {
+                  select: {
+                    id: true,
+                    name: true,
+                    email: true,
+                    employee_id: true,
+                  },
+                },
+                sfa_d_request_images_sfa_d_request: {
+                  where: { is_active: 'Y' },
+                  select: { id: true, image_url: true, caption: true },
                 },
               },
-              sfa_d_request_images_sfa_d_request: {
-                where: { is_active: 'Y' },
-                select: { id: true, image_url: true, caption: true },
-              },
+            },
+            sfa_d_requests_approvals_approver: {
+              select: { id: true, name: true, email: true, employee_id: true },
             },
           },
-          sfa_d_requests_approvals_approver: {
-            select: { id: true, name: true, email: true, employee_id: true },
-          },
-        },
-        orderBy: {
-          createdate: 'desc',
-        },
-      });
-      // const requestIds = myApprovals.map(approval => approval.request_id);
-      const validApprovals = myApprovals.filter(
-        approval => approval.sfa_d_requests_approvals_request !== null
-      );
+        });
 
-      const requestIds = validApprovals.map(approval => approval.request_id);
-
-      const unapprovedSteps = await prisma.sfa_d_request_approvals.findMany({
-        where: {
-          request_id: { in: requestIds },
-          status: { not: 'A' },
-        },
-        select: {
-          request_id: true,
-          sequence: true,
-        },
-      });
-
-      const unapprovedSequencesMap = new Map<number, number[]>();
-      unapprovedSteps.forEach(approval => {
-        if (!unapprovedSequencesMap.has(approval.request_id)) {
-          unapprovedSequencesMap.set(approval.request_id, []);
-        }
-        unapprovedSequencesMap
-          .get(approval.request_id)!
-          .push(approval.sequence);
-      });
-
-      const filteredApprovals = validApprovals.filter(approval => {
-        const request = approval.sfa_d_requests_approvals_request;
-        if (
-          approval.status === 'P' &&
-          (request.status === 'R' ||
-            request.overall_status?.toUpperCase() === 'REJECTED')
-        ) {
-          return false;
-        }
-
-        const unapprovedSequences =
-          unapprovedSequencesMap.get(approval.request_id) || [];
-        const hasPreviousUnapproved = unapprovedSequences.some(
-          seq => seq < approval.sequence
+        const orderMap = new Map(approvalIds.map((id, idx) => [id, idx]));
+        rows.sort(
+          (a, b) => (orderMap.get(a.id) ?? 0) - (orderMap.get(b.id) ?? 0)
         );
-        return !hasPreviousUnapproved;
-      });
 
-      let requests = await Promise.all(
-        filteredApprovals.map(async approval => {
+        const hydrated = [];
+        for (const approval of rows) {
           const request = approval.sfa_d_requests_approvals_request;
+          if (!request) continue;
 
           const referenceDetails = await getRequestDetailsByType(
             request.request_type,
@@ -3949,7 +3957,7 @@ export const requestsController = {
             request.request_data
           );
 
-          return {
+          hydrated.push({
             id: request.id,
             requester_id: request.requester_id,
             request_type: request.request_type,
@@ -3974,30 +3982,72 @@ export const requestsController = {
                 approver: approval.sfa_d_requests_approvals_approver,
               },
             ],
-          };
-        })
+          });
+        }
+        return hydrated;
+      };
+
+  
+      if (!searchLower) {
+        let pendingCount = 0;
+        let approvedCount = 0;
+        let rejectedCount = 0;
+        for (const row of eligibleRows) {
+          const effectiveStatus = (
+            row.approval_status ||
+            row.request_status ||
+            ''
+          ).toUpperCase();
+          if (effectiveStatus === 'P') pendingCount++;
+          else if (effectiveStatus === 'A') approvedCount++;
+          else if (effectiveStatus === 'R') rejectedCount++;
+        }
+
+        const total = eligibleRows.length;
+        const pageApprovalIds = eligibleRows
+          .slice(skip, skip + limitNum)
+          .map(r => r.approval_id);
+        const paginatedData = await hydrateApprovals(pageApprovalIds);
+
+        return res.json({
+          message: 'Requests found successfully',
+          data: paginatedData,
+          pagination: {
+            current_page: pageNum,
+            total_pages: Math.ceil(total / limitNum),
+            total_count: total,
+            has_next: skip + limitNum < total,
+            has_previous: pageNum > 1,
+          },
+          stats: {
+            total_requests: total,
+            pending_requests: pendingCount,
+            approved_requests: approvedCount,
+            rejected_requests: rejectedCount,
+          },
+        });
+      }
+
+  
+      const allApprovalIds = eligibleRows.map(r => r.approval_id);
+      let requests: any[] = [];
+      for (let i = 0; i < allApprovalIds.length; i += 500) {
+        const chunk = allApprovalIds.slice(i, i + 500);
+        const chunkHydrated = await hydrateApprovals(chunk);
+        requests.push(...chunkHydrated);
+      }
+
+      requests = requests.filter(
+        req =>
+          req.request_type?.toLowerCase().includes(searchLower) ||
+          req.requester?.name?.toLowerCase().includes(searchLower) ||
+          req.reference_details?.order_number
+            ?.toLowerCase()
+            .includes(searchLower) ||
+          req.reference_details?.customer_name
+            ?.toLowerCase()
+            .includes(searchLower)
       );
-
-      if (request_type && request_type !== 'all') {
-        requests = requests.filter(
-          req => req.request_type === (request_type as string)
-        );
-      }
-
-      if (search) {
-        const searchLower = (search as string).toLowerCase();
-        requests = requests.filter(
-          req =>
-            req.request_type?.toLowerCase().includes(searchLower) ||
-            req.requester?.name?.toLowerCase().includes(searchLower) ||
-            req.reference_details?.order_number
-              ?.toLowerCase()
-              .includes(searchLower) ||
-            req.reference_details?.customer_name
-              ?.toLowerCase()
-              .includes(searchLower)
-        );
-      }
 
       const total = requests.length;
       const paginatedData = requests.slice(skip, skip + limitNum);
