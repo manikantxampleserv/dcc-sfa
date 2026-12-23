@@ -1795,7 +1795,10 @@ async function resolveProductPrices(client, productIds, context) {
 }
 function isRetryableStockProcessingError(err) {
     const code = String(err?.code || '').toUpperCase();
-    if (code === 'P2034' || code === 'P2024' || code === 'P2028' || code === 'ESOCKET') {
+    if (code === 'P2034' ||
+        code === 'P2024' ||
+        code === 'P2028' ||
+        code === 'ESOCKET') {
         return true;
     }
     const message = String(err?.message || '').toLowerCase();
@@ -1879,7 +1882,9 @@ exports.vanInventoryController = {
                     return {
                         success: false,
                         attempts: attempt,
-                        error: err instanceof Error ? err.message : String(err ?? 'Unknown error'),
+                        error: err instanceof Error
+                            ? err.message
+                            : String(err ?? 'Unknown error'),
                     };
                 }
                 const backoffMs = baseDelayMs * Math.pow(2, attempt - 1) +

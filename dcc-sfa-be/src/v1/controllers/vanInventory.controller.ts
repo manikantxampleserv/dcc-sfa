@@ -2343,7 +2343,12 @@ async function resolveProductPrices(
 
 function isRetryableStockProcessingError(err: any): boolean {
   const code = String(err?.code || '').toUpperCase();
-  if (code === 'P2034' || code === 'P2024' || code === 'P2028' || code === 'ESOCKET') {
+  if (
+    code === 'P2034' ||
+    code === 'P2024' ||
+    code === 'P2028' ||
+    code === 'ESOCKET'
+  ) {
     return true;
   }
 
@@ -2472,7 +2477,9 @@ export const vanInventoryController = {
             success: false,
             attempts: attempt,
             error:
-              err instanceof Error ? err.message : String(err ?? 'Unknown error'),
+              err instanceof Error
+                ? err.message
+                : String(err ?? 'Unknown error'),
           };
         }
 
