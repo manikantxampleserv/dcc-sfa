@@ -28,6 +28,215 @@ const userWithRoleAndPermissions = {
 const INACTIVITY_TIMEOUT_MS =
   Number(process.env.SESSION_INACTIVITY_TIMEOUT_MS) || 2 * 60 * 60 * 1000;
 
+const AUTH_CACHE_TTL_MS =
+  Number(process.env.AUTH_CACHE_TTL_MS) || 30 * 1000;
+
+const TOKEN_TOUCH_INTERVAL_MS =
+  Number(process.env.TOKEN_ACTIVITY_UPDATE_INTERVAL_MS) || 2 * 60 * 1000;
+
+const AUTH_TOKEN_CACHE_MAX = 5000;
+const AUTH_USER_CACHE_MAX = 2000;
+
+type CachedTokenEntry = {
+  dbToken: any;
+  cachedAt: number;
+  lastPersistedTouchAt: number;
+  lastPersistedIp: string;
+};
+
+type CachedUserEntry = {
+  user: any;
+  cachedAt: number;
+};
+
+const tokenCache = new Map<string, CachedTokenEntry>();
+const userAuthCache = new Map<number, CachedUserEntry>();
+const inFlightTokenLookups = new Map<string, Promise<any>>();
+const inFlightUserLookups = new Map<number, Promise<any>>();
+const touchInFlight = new Set<number>();
+
+const getLastActiveMs = (dbToken: any): number =>
+  dbToken.updated_date
+    ? new Date(dbToken.updated_date).getTime()
+    : new Date(
+        dbToken.issued_at || dbToken.created_date || Date.now()
+      ).getTime();
+
+const getNormalizedIp = (req: any): string =>
+  String(req.ip || req.socket?.remoteAddress || 'unknown').substring(0, 50);
+
+const setBoundedMapEntry = <K, V>(
+  map: Map<K, V>,
+  key: K,
+  value: V,
+  maxSize: number
+): void => {
+  if (map.has(key)) {
+    map.delete(key);
+  } else if (map.size >= maxSize) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) {
+      map.delete(oldestKey);
+    }
+  }
+  map.set(key, value);
+};
+
+export const invalidateTokenCache = (token?: string): void => {
+  if (!token) return;
+  tokenCache.delete(token);
+  for (const key of inFlightTokenLookups.keys()) {
+    if (key.endsWith(`:${token}`)) {
+      inFlightTokenLookups.delete(key);
+    }
+  }
+};
+
+export const invalidateUserAuthCache = (userId?: number): void => {
+  if (!userId && userId !== 0) return;
+  userAuthCache.delete(userId);
+  inFlightUserLookups.delete(userId);
+  for (const [token, entry] of tokenCache.entries()) {
+    if (entry.dbToken?.user_id === userId) {
+      tokenCache.delete(token);
+    }
+  }
+};
+
+export const clearAuthCache = (): void => {
+  tokenCache.clear();
+  userAuthCache.clear();
+  inFlightTokenLookups.clear();
+  inFlightUserLookups.clear();
+};
+
+const getCachedTokenEntry = async (
+  token: string,
+  userId?: number
+): Promise<CachedTokenEntry | null> => {
+  const now = Date.now();
+  const cached = tokenCache.get(token);
+
+  if (cached && now - cached.cachedAt < AUTH_CACHE_TTL_MS) {
+    if (userId === undefined || cached.dbToken.user_id === userId) {
+      tokenCache.delete(token);
+      tokenCache.set(token, cached);
+      return cached;
+    }
+  }
+
+  const lookupKey = `${userId ?? 'any'}:${token}`;
+  let lookupPromise = inFlightTokenLookups.get(lookupKey);
+  if (!lookupPromise) {
+    lookupPromise = prisma.api_tokens
+      .findFirst({
+        where: userId !== undefined ? { token, user_id: userId } : { token },
+      })
+      .finally(() => {
+        inFlightTokenLookups.delete(lookupKey);
+      });
+    inFlightTokenLookups.set(lookupKey, lookupPromise);
+  }
+
+  const dbToken = await lookupPromise;
+  if (!dbToken) {
+    return null;
+  }
+
+  if (userId !== undefined && dbToken.user_id !== userId) {
+    return null;
+  }
+
+  const entry: CachedTokenEntry = {
+    dbToken,
+    cachedAt: Date.now(),
+    lastPersistedTouchAt: getLastActiveMs(dbToken),
+    lastPersistedIp: String(dbToken.ip_address || ''),
+  };
+  setBoundedMapEntry(tokenCache, token, entry, AUTH_TOKEN_CACHE_MAX);
+  return entry;
+};
+
+const getCachedUserWithPermissions = async (userId: number): Promise<any> => {
+  const now = Date.now();
+  const cached = userAuthCache.get(userId);
+
+  if (cached && now - cached.cachedAt < AUTH_CACHE_TTL_MS) {
+    userAuthCache.delete(userId);
+    userAuthCache.set(userId, cached);
+    return cached.user;
+  }
+
+  let lookupPromise = inFlightUserLookups.get(userId);
+  if (!lookupPromise) {
+    lookupPromise = prisma.users
+      .findUnique({
+        where: { id: userId },
+        include: userWithRoleAndPermissions,
+      })
+      .finally(() => {
+        inFlightUserLookups.delete(userId);
+      });
+    inFlightUserLookups.set(userId, lookupPromise);
+  }
+
+  const user = await lookupPromise;
+  if (user) {
+    setBoundedMapEntry(
+      userAuthCache,
+      userId,
+      { user, cachedAt: Date.now() },
+      AUTH_USER_CACHE_MAX
+    );
+  }
+  return user;
+};
+
+const touchTokenActivityIfNeeded = (
+  entry: CachedTokenEntry,
+  clientIp: string
+): void => {
+  const tokenId = entry.dbToken.id;
+  const now = Date.now();
+  const shouldUpdate =
+    clientIp !== entry.lastPersistedIp ||
+    now - entry.lastPersistedTouchAt >= TOKEN_TOUCH_INTERVAL_MS;
+
+  if (!shouldUpdate || touchInFlight.has(tokenId)) {
+    return;
+  }
+
+  touchInFlight.add(tokenId);
+  const updatedDate = new Date(now);
+
+  void prisma.api_tokens
+    .update({
+      where: { id: tokenId },
+      data: {
+        ip_address: clientIp,
+        updated_date: updatedDate,
+      },
+    })
+    .then(() => {
+      const current = tokenCache.get(entry.dbToken.token);
+      if (current && current.dbToken.id === tokenId) {
+        current.lastPersistedTouchAt = now;
+        current.lastPersistedIp = clientIp;
+        current.dbToken = {
+          ...current.dbToken,
+          ip_address: clientIp,
+          updated_date: updatedDate,
+        };
+      }
+    })
+    .catch(err => {
+      console.error('Error updating token usage:', err);
+    })
+    .finally(() => {
+      touchInFlight.delete(tokenId);
+    });
+};
+
 export const authenticateToken = async (req: any, res: any, next: any) => {
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
@@ -39,14 +248,10 @@ export const authenticateToken = async (req: any, res: any, next: any) => {
   try {
     const decoded = jwt.verify(token, jwtConfig.secret) as { id: number };
 
-    const dbToken = await prisma.api_tokens.findFirst({
-      where: {
-        token: token,
-        user_id: decoded.id,
-      },
-    });
+    const tokenEntry = await getCachedTokenEntry(token, decoded.id);
+    const dbToken = tokenEntry?.dbToken ?? null;
 
-    if (dbToken) {
+    if (dbToken && tokenEntry) {
       if (dbToken.is_revoked === true) {
         return res.status(401).json({
           error: 'token_revoked',
@@ -68,11 +273,7 @@ export const authenticateToken = async (req: any, res: any, next: any) => {
         });
       }
 
-      const lastActive = dbToken.updated_date
-        ? new Date(dbToken.updated_date).getTime()
-        : new Date(
-            dbToken.issued_at || dbToken.created_date || Date.now()
-          ).getTime();
+      const lastActive = getLastActiveMs(dbToken);
 
       const isPermanentToken =
         dbToken.token_type === 'Permanent' ||
@@ -94,6 +295,8 @@ export const authenticateToken = async (req: any, res: any, next: any) => {
           });
         } catch (updateErr) {
           console.error('Error revoking inactive token:', updateErr);
+        } finally {
+          invalidateTokenCache(token);
         }
 
         return res.status(401).json({
@@ -103,23 +306,10 @@ export const authenticateToken = async (req: any, res: any, next: any) => {
         });
       }
 
-      try {
-        await prisma.api_tokens.update({
-          where: { id: dbToken.id },
-          data: {
-            ip_address: req.ip || req.socket.remoteAddress || 'unknown',
-            updated_date: new Date(),
-          },
-        });
-      } catch (err) {
-        console.error('Error updating token usage:', err);
-      }
+      touchTokenActivityIfNeeded(tokenEntry, getNormalizedIp(req));
     }
 
-    const user = await prisma.users.findUnique({
-      where: { id: decoded.id },
-      include: userWithRoleAndPermissions,
-    });
+    const user = await getCachedUserWithPermissions(decoded.id);
 
     if (!user || !user.user_role || user.is_active !== 'Y') {
       return res.status(401).json({ error: 'user_not_found_or_inactive' });
@@ -133,8 +323,10 @@ export const authenticateToken = async (req: any, res: any, next: any) => {
       role: user.user_role.name,
       version: user.version ?? null,
       permissions: user.user_role.roles_permission
-        .filter(rp => rp.is_active === 'Y' && rp.permission?.is_active === 'Y')
-        .map(rp => rp.permission!.name),
+        .filter(
+          (rp: any) => rp.is_active === 'Y' && rp.permission?.is_active === 'Y'
+        )
+        .map((rp: any) => rp.permission!.name),
       parent_id: user.parent_id,
       depot_id: user.depot_id,
       zone_id: user.zone_id,
@@ -162,28 +354,10 @@ export const authenticateApiToken = async (req: any, res: any, next: any) => {
       });
     }
 
-    const apiToken = await prisma.api_tokens.findFirst({
-      where: {
-        token: token,
-      },
-      include: {
-        users_api_tokens_user_idTousers: {
-          include: {
-            user_role: {
-              include: {
-                roles_permission: {
-                  include: {
-                    permission: true,
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-    });
+    const tokenEntry = await getCachedTokenEntry(token);
+    const apiToken = tokenEntry?.dbToken ?? null;
 
-    if (!apiToken) {
+    if (!apiToken || !tokenEntry) {
       return res.status(401).json({
         success: false,
         error: 'invalid_token',
@@ -215,11 +389,7 @@ export const authenticateApiToken = async (req: any, res: any, next: any) => {
       });
     }
 
-    const lastActiveApiToken = apiToken.updated_date
-      ? new Date(apiToken.updated_date).getTime()
-      : new Date(
-          apiToken.issued_at || apiToken.created_date || Date.now()
-        ).getTime();
+    const lastActiveApiToken = getLastActiveMs(apiToken);
 
     if (Date.now() - lastActiveApiToken > INACTIVITY_TIMEOUT_MS) {
       try {
@@ -233,6 +403,8 @@ export const authenticateApiToken = async (req: any, res: any, next: any) => {
         });
       } catch (updateErr) {
         console.error('Error revoking inactive API token:', updateErr);
+      } finally {
+        invalidateTokenCache(token);
       }
 
       return res.status(401).json({
@@ -243,7 +415,7 @@ export const authenticateApiToken = async (req: any, res: any, next: any) => {
       });
     }
 
-    const user = apiToken.users_api_tokens_user_idTousers;
+    const user = await getCachedUserWithPermissions(apiToken.user_id);
 
     if (!user || user.is_active !== 'Y') {
       return res.status(401).json({
@@ -261,17 +433,7 @@ export const authenticateApiToken = async (req: any, res: any, next: any) => {
       });
     }
 
-    try {
-      await prisma.api_tokens.update({
-        where: { id: apiToken.id },
-        data: {
-          ip_address: req.ip || req.socket.remoteAddress || 'unknown',
-          updated_date: new Date(),
-        },
-      });
-    } catch (err) {
-      console.error('Error updating token usage:', err);
-    }
+    touchTokenActivityIfNeeded(tokenEntry, getNormalizedIp(req));
 
     req.user = {
       id: user.id,
@@ -281,15 +443,20 @@ export const authenticateApiToken = async (req: any, res: any, next: any) => {
       role: user.user_role.name,
       version: user.version ?? null,
       permissions: user.user_role.roles_permission
-        .filter(rp => rp.is_active === 'Y' && rp.permission?.is_active === 'Y')
-        .map(rp => rp.permission!.name),
+        .filter(
+          (rp: any) => rp.is_active === 'Y' && rp.permission?.is_active === 'Y'
+        )
+        .map((rp: any) => rp.permission!.name),
       parent_id: user.parent_id,
       depot_id: user.depot_id,
       zone_id: user.zone_id,
     };
 
     req.token = token;
-    req.apiToken = apiToken;
+    req.apiToken = {
+      ...apiToken,
+      users_api_tokens_user_idTousers: user,
+    };
 
     next();
   } catch (error) {

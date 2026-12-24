@@ -10,6 +10,10 @@ import {
   storeOTP,
   verifyOTP,
 } from '../../utils/otp.util';
+import {
+  invalidateTokenCache,
+  invalidateUserAuthCache,
+} from '../../middlewares/auth.middleware';
 
 const truncateString = (str: string | undefined, maxLength: number): string => {
   if (!str) return 'Unknown';
@@ -335,6 +339,7 @@ export const login = async (req: any, res: any) => {
             updated_by: user.id,
           },
         });
+        invalidateUserAuthCache(user.id);
 
         await prisma.login_history.updateMany({
           where: {
@@ -459,6 +464,7 @@ export const logout = async (req: any, res: any) => {
         updated_by: req.user.id,
       },
     });
+    invalidateTokenCache(req.token);
 
     await prisma.login_history.updateMany({
       where: {
@@ -744,6 +750,7 @@ export const resetPassword = async (req: any, res: any) => {
         updated_by: user.id,
       },
     });
+    invalidateUserAuthCache(user.id);
 
     console.log(`Password reset successfully for user: ${decoded.email}`);
     return res.success(

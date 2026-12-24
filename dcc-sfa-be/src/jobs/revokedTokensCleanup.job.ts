@@ -24,26 +24,32 @@ const CLEANUP_START_DATE = new Date('2026-10-29T18:00:00');
 export const deleteRevokedTokens = async (
   retentionDays: number = 7
 ): Promise<number> => {
+  const BATCH_SIZE = 2000;
   const now = new Date();
   const retentionThreshold = new Date();
   retentionThreshold.setDate(retentionThreshold.getDate() - retentionDays);
 
-  const result = await prisma.api_tokens.deleteMany({
-    where: {
-      OR: [{ is_revoked: true }, { expires_at: { lt: now } }],
-      AND: [
-        {
-          OR: [
-            { created_date: { lt: retentionThreshold } },
-            { expires_at: { lt: retentionThreshold } },
-            { issued_at: { lt: retentionThreshold } },
-          ],
-        },
-      ],
-    },
-  });
+  let totalDeleted = 0;
 
-  return result.count;
+  while (true) {
+    const deleted = await prisma.$executeRaw`
+      DELETE TOP (2000) FROM [dbo].[api_tokens]
+      WHERE ([is_revoked] = 1 OR [expires_at] < ${now})
+        AND (
+          [created_date] < ${retentionThreshold}
+          OR [expires_at] < ${retentionThreshold}
+          OR [issued_at] < ${retentionThreshold}
+        )
+    `;
+    const batchCount = Number(deleted || 0);
+    totalDeleted += batchCount;
+
+    if (batchCount < BATCH_SIZE) {
+      break;
+    }
+  }
+
+  return totalDeleted;
 };
 
 /**

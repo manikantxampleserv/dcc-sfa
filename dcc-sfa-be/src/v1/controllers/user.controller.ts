@@ -8,6 +8,7 @@ import {
   hiddenUsersPrismaFilter,
   isHiddenUser,
 } from '../../configs/hiddenUsers.config';
+import { invalidateUserAuthCache } from '../../middlewares/auth.middleware';
 
 const serializeUser = (
   user: any,
@@ -1139,6 +1140,7 @@ export const userController = {
 
         await tx.users.delete({ where: { id: Number(id) } });
       });
+      invalidateUserAuthCache(Number(id));
 
       res.success('User deleted successfully', null, 200);
     } catch (error: any) {

@@ -6,6 +6,11 @@ import {
   hiddenApiTokensUserFilter,
   hiddenUsersPrismaFilter,
 } from '../../configs/hiddenUsers.config';
+import {
+  clearAuthCache,
+  invalidateTokenCache,
+  invalidateUserAuthCache,
+} from '../../middlewares/auth.middleware';
 
 export const getApiTokens = async (req: Request, res: Response) => {
   try {
@@ -267,6 +272,7 @@ export const revokeApiToken = async (req: Request, res: Response) => {
         },
       },
     });
+    invalidateTokenCache(token.token);
     res.status(200).json({
       success: true,
       message: 'API token revoked successfully',
@@ -331,6 +337,7 @@ export const activateApiToken = async (req: Request, res: Response) => {
         },
       },
     });
+    invalidateTokenCache(token.token);
 
     res.status(200).json({
       success: true,
@@ -400,6 +407,7 @@ export const deactivateApiToken = async (req: Request, res: Response) => {
         },
       },
     });
+    invalidateTokenCache(token.token);
 
     res.status(200).json({
       success: true,
@@ -442,6 +450,7 @@ export const deleteApiToken = async (req: Request, res: Response) => {
     await prisma.api_tokens.delete({
       where: { id: tokenId },
     });
+    invalidateTokenCache(token.token);
 
     res.status(200).json({
       success: true,
@@ -487,6 +496,7 @@ export const revokeAllUserTokens = async (req: Request, res: Response) => {
         updated_date: new Date(),
       },
     });
+    invalidateUserAuthCache(targetUserId);
 
     res.status(200).json({
       success: true,
@@ -524,6 +534,7 @@ export const revokeAllTokens = async (req: Request, res: Response) => {
         updated_date: new Date(),
       },
     });
+    clearAuthCache();
 
     res.status(200).json({
       success: true,
@@ -591,6 +602,9 @@ export const revokeAllSalespersonTokens = async (
         updated_date: new Date(),
       },
     });
+    for (const id of userIds) {
+      invalidateUserAuthCache(id);
+    }
 
     res.status(200).json({
       success: true,
