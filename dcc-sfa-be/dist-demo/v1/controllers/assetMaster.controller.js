@@ -9,21 +9,53 @@ const prisma_client_1 = __importDefault(require("../../configs/prisma.client"));
 const blackbaze_1 = require("../../utils/blackbaze");
 const permissions_config_1 = require("../../configs/permissions.config");
 const assetActivity_util_1 = require("../../utils/assetActivity.util");
+const logger_1 = __importDefault(require("../../configs/logger"));
+const buildAssetCodePrefix = (name) => {
+    const cleaned = name
+        .trim()
+        .replace(/[^a-zA-Z0-9]/g, '')
+        .slice(0, 3)
+        .toUpperCase();
+    return cleaned || 'AST';
+};
 const generateAssetCode = async (name) => {
-    const prefix = name.slice(0, 3).toUpperCase();
-    const lastAssetCode = await prisma_client_1.default.asset_master.findFirst({
-        orderBy: { id: 'desc' },
+    const prefix = buildAssetCodePrefix(name);
+    const existingCodes = await prisma_client_1.default.asset_master.findMany({
+        where: {
+            code: {
+                startsWith: `${prefix}-`,
+            },
+        },
         select: { code: true },
     });
-    let newNumber = 1;
-    if (lastAssetCode && lastAssetCode.code) {
-        const match = lastAssetCode.code.match(/(\d+)$/);
+    const codePattern = new RegExp(`^${prefix}-(\\d+)$`, 'i');
+    let maxNumber = 0;
+    for (const row of existingCodes) {
+        const match = row.code?.match(codePattern);
         if (match) {
-            newNumber = parseInt(match[1], 10) + 1;
+            const num = parseInt(match[1], 10);
+            if (num > maxNumber) {
+                maxNumber = num;
+            }
         }
     }
-    const code = `${prefix}-${newNumber.toString().padStart(3, '0')}`;
-    return code;
+    logger_1.default.info(`Assetcode Generating automatic code for name="${name}" prefix="${prefix}" matchingCodes=${existingCodes.length} maxNumber=${maxNumber}`);
+    let nextNumber = maxNumber + 1;
+    for (let attempt = 0; attempt < 100; attempt++) {
+        const candidate = `${prefix}-${nextNumber.toString().padStart(3, '0')}`;
+        const existing = await prisma_client_1.default.asset_master.findFirst({
+            where: { code: candidate },
+            select: { id: true },
+        });
+        if (!existing) {
+            logger_1.default.info(`Assetode Generated unique code "${candidate}" for name="${name}" (attempt ${attempt + 1})`);
+            return candidate;
+        }
+        logger_1.default.warn(`Assetcod Candidate "${candidate}" already exists (id=${existing.id}), retrying (attempt ${attempt + 1}/100)`);
+        nextNumber++;
+    }
+    logger_1.default.error(`AssetCode Exhausted 100 attempts generating unique code for name="${name}" prefix="${prefix}"`);
+    throw new Error('Unable to generate unique asset code');
 };
 const serializeAssetMaster = (asset) => ({
     id: asset.id,
@@ -152,18 +184,11 @@ exports.assetMasterController = {
                 }
             }
             else {
-                assetCode = await generateAssetCode(name);
-                let attempts = 0;
-                while (attempts < 10) {
-                    const existing = await prisma_client_1.default.asset_master.findFirst({
-                        where: { code: assetCode },
-                    });
-                    if (!existing)
-                        break;
+                try {
                     assetCode = await generateAssetCode(name);
-                    attempts++;
                 }
-                if (attempts >= 10) {
+                catch (codeError) {
+                    logger_1.default.error(`[AssetCode] Failed automatic code generation for name="${name}": ${codeError?.message || codeError}`);
                     return res
                         .status(500)
                         .json({ message: 'Unable to generate unique asset code' });

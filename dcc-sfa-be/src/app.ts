@@ -54,6 +54,7 @@ export const createApp = async (): Promise<Application> => {
     cors({
       origin: (_origin, callback) => callback(null, true),
       credentials: true,
+      maxAge: 86400,
     })
   );
 

@@ -63,7 +63,6 @@ export const extractRequestImages = (
     }));
   }
 
-  // Fallback for CUSTOMER_CREATION requests where images may be stored in request_data
   if (request.request_type === 'CUSTOMER_CREATION' && request.request_data) {
     try {
       const parsed =
@@ -946,8 +945,9 @@ export const createRequest = async (data: {
 
         setImmediate(async () => {
           try {
-            const { vanInventoryController } =
-              await import('./vanInventory.controller');
+            const { vanInventoryController } = await import(
+              './vanInventory.controller'
+            );
 
             let vanInventoryIdToProcess: number | null = null;
             let reqData: any = null;
@@ -1307,8 +1307,9 @@ export const createRequest = async (data: {
 
         setImmediate(async () => {
           try {
-            const { vanInventoryController } =
-              await import('./vanInventory.controller');
+            const { vanInventoryController } = await import(
+              './vanInventory.controller'
+            );
             const parsedRequestData = data.request_data
               ? JSON.parse(data.request_data)
               : null;
@@ -1341,7 +1342,8 @@ export const createRequest = async (data: {
               const msg = err instanceof Error ? err.message : String(err);
               await prisma.error_logs.create({
                 data: {
-                  message: msg.length > 950 ? `${msg.substring(0, 947)}...` : msg,
+                  message:
+                    msg.length > 950 ? `${msg.substring(0, 947)}...` : msg,
                   stack: err instanceof Error ? err.stack || null : null,
                   path: 'AUTO_APPROVE/VAN_INVENTORY',
                   method: 'POST',
@@ -2301,8 +2303,6 @@ export const requestsController = {
                   updatedby: userId,
                 },
               });
-              // Inventory restoration on reconciliation rejection is disabled.
-              // Stock remains in reconciliation until resubmitted and approved.
 
               if (request.request_data) {
                 try {
@@ -2328,8 +2328,6 @@ export const requestsController = {
                 }
               }
 
-              // Delete duplicate pending RECONCILIATION_APPROVAL requests
-              // sharing the same reconciliation (reference_id) or van_inventory_id
               try {
                 const dupRequests = await tx.sfa_d_requests.findMany({
                   where: {
@@ -2780,7 +2778,6 @@ export const requestsController = {
 
                     const shouldRejectPendingRequests =
                       shouldRejectPendingVanInventories(request.request_data);
-                    // Reject older requests/inventories for this salesman
                     if (shouldRejectPendingRequests) {
                       const olderInventories = await tx.van_inventory.findMany({
                         where: {
@@ -3136,7 +3133,6 @@ export const requestsController = {
                     },
                   });
 
-                  // Reject workflow requests
                   await tx.sfa_d_requests.updateMany({
                     where: {
                       request_type: 'VAN_INVENTORY',
@@ -3374,8 +3370,9 @@ export const requestsController = {
             `Approved VAN_INVENTORY request detected: requestId=${result.request.id}, referenceId=${result.request.reference_id}`
           );
           try {
-            const { vanInventoryController } =
-              await import('./vanInventory.controller');
+            const { vanInventoryController } = await import(
+              './vanInventory.controller'
+            );
             const parsedRequestData = result.request.request_data
               ? JSON.parse(result.request.request_data)
               : null;
@@ -3413,7 +3410,8 @@ export const requestsController = {
             try {
               await prisma.error_logs.create({
                 data: {
-                  message: msg.length > 950 ? `${msg.substring(0, 947)}...` : msg,
+                  message:
+                    msg.length > 950 ? `${msg.substring(0, 947)}...` : msg,
                   stack: err instanceof Error ? err.stack || null : null,
                   path: (req.originalUrl || req.path || '').substring(0, 500),
                   method: req.method,
@@ -3436,8 +3434,9 @@ export const requestsController = {
           result.request.reference_id
         ) {
           try {
-            const { vanInventoryController } =
-              await import('../controllers/vanInventory.controller');
+            const { vanInventoryController } = await import(
+              '../controllers/vanInventory.controller'
+            );
 
             const vanInventoryId =
               await vanInventoryController.createVanInventoryFromReconciliation(
@@ -3872,7 +3871,6 @@ export const requestsController = {
           ? search.trim().toLowerCase()
           : '';
 
-   
       const whereClauses: Prisma.Sql[] = [
         Prisma.sql`a.approver_id = ${userId}`,
         Prisma.sql`NOT (a.status = 'P' AND (r.status = 'R' OR UPPER(ISNULL(r.overall_status, '')) = 'REJECTED'))`,
@@ -3987,7 +3985,6 @@ export const requestsController = {
         return hydrated;
       };
 
-  
       if (!searchLower) {
         let pendingCount = 0;
         let approvedCount = 0;
@@ -4028,7 +4025,6 @@ export const requestsController = {
         });
       }
 
-  
       const allApprovalIds = eligibleRows.map(r => r.approval_id);
       let requests: any[] = [];
       for (let i = 0; i < allApprovalIds.length; i += 500) {

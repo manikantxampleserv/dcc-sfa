@@ -1793,6 +1793,54 @@ async function resolveProductPrices(client, productIds, context) {
     }
     return result;
 }
+function isRetryableStockProcessingError(err) {
+    const code = String(err?.code || '').toUpperCase();
+    if (code === 'P2034' ||
+        code === 'P2024' ||
+        code === 'P2028' ||
+        code === 'ESOCKET') {
+        return true;
+    }
+    const message = String(err?.message || '').toLowerCase();
+    return (message.includes('deadlock') ||
+        message.includes('write conflict') ||
+        message.includes('transaction failed due to') ||
+        message.includes('lock request time out') ||
+        message.includes('could not connect') ||
+        message.includes('connection lost') ||
+        message.includes('econnreset') ||
+        message.includes('etimedout') ||
+        message.includes('timeout'));
+}
+async function logStockProcessingFailure(params) {
+    try {
+        const rawMessage = params.error instanceof Error
+            ? params.error.message
+            : String(params.error ?? 'Unknown error');
+        const truncatedMessage = rawMessage.length > 950
+            ? `${rawMessage.substring(0, 947)}...`
+            : rawMessage;
+        await prisma_client_1.default.error_logs.create({
+            data: {
+                message: truncatedMessage,
+                stack: params.error?.stack || (rawMessage.length > 950 ? rawMessage : null),
+                path: (params.path || '/api/v1/requests/action').substring(0, 500),
+                method: (params.method || 'POST').substring(0, 10),
+                body: JSON.stringify({
+                    context: 'VAN_INVENTORY_STOCK_PROCESSING',
+                    van_inventory_id: params.inventoryId,
+                    request_id: params.requestId,
+                    attempts: params.attempts,
+                    retryable: params.retryable,
+                }),
+                user_id: Number.isFinite(params.userId) ? params.userId : null,
+            },
+        });
+    }
+    catch (logErr) {
+        console.error('Failed to persist VAN_INVENTORY stock processing error to error_logs:', logErr);
+    }
+}
 exports.vanInventoryController = {
     /**
      * Controller method to processApprovedVanInventoryStock
@@ -1802,6 +1850,167 @@ exports.vanInventoryController = {
      */
     async processApprovedVanInventoryStock(inventoryId, userId, requestData) {
         await processApprovedVanInventoryStock(inventoryId, userId, requestData);
+    },
+    /**
+     * Processes approved van inventory stock with deadlock/transient retry & backoff,
+     * persisting terminal failures to error_logs instead of silently swallowing them.
+     */
+    async processApprovedVanInventoryStockWithRetry(inventoryId, userId, requestData, options) {
+        const maxAttempts = options?.maxAttempts ?? 4;
+        const baseDelayMs = options?.baseDelayMs ?? 500;
+        let lastError = null;
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                await processApprovedVanInventoryStock(inventoryId, userId, requestData);
+                return { success: true, attempts: attempt };
+            }
+            catch (err) {
+                lastError = err;
+                const retryable = isRetryableStockProcessingError(err);
+                console.error(`Error processing approved van inventory stock (inventoryId=${inventoryId}, attempt=${attempt}/${maxAttempts}, retryable=${retryable}):`, err);
+                if (!retryable || attempt >= maxAttempts) {
+                    await logStockProcessingFailure({
+                        inventoryId,
+                        requestId: options?.requestId ?? null,
+                        userId,
+                        attempts: attempt,
+                        retryable,
+                        error: err,
+                        path: options?.path ?? '/api/v1/requests/action',
+                        method: options?.method ?? 'POST',
+                    });
+                    return {
+                        success: false,
+                        attempts: attempt,
+                        error: err instanceof Error
+                            ? err.message
+                            : String(err ?? 'Unknown error'),
+                    };
+                }
+                const backoffMs = baseDelayMs * Math.pow(2, attempt - 1) +
+                    Math.floor(Math.random() * 250);
+                await new Promise(resolve => setTimeout(resolve, backoffMs));
+            }
+        }
+        return {
+            success: false,
+            attempts: maxAttempts,
+            error: lastError instanceof Error
+                ? lastError.message
+                : String(lastError ?? 'Unknown error'),
+        };
+    },
+    /**
+     * Retries stock processing for an approved, non-cancelled van inventory record
+     * that does not yet have corresponding VAN_LOAD/VAN_UNLOAD stock movements.
+     */
+    async reprocessApprovedVanInventoryStock(req, res) {
+        try {
+            const inventoryId = Number(req.params.id);
+            if (!Number.isInteger(inventoryId) || inventoryId <= 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Invalid van inventory ID',
+                });
+            }
+            const inventory = await prisma_client_1.default.van_inventory.findUnique({
+                where: { id: inventoryId },
+                select: {
+                    id: true,
+                    user_id: true,
+                    loading_type: true,
+                    approval_status: true,
+                    is_cancelled: true,
+                },
+            });
+            if (!inventory) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'Van inventory not found',
+                });
+            }
+            if (inventory.approval_status !== 'A' || inventory.is_cancelled === 'Y') {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Only approved and non-cancelled van inventory records can be reprocessed',
+                });
+            }
+            const movementType = inventory.loading_type === 'U' ? 'VAN_UNLOAD' : 'VAN_LOAD';
+            const existingMovements = await prisma_client_1.default.stock_movements.count({
+                where: {
+                    reference_type: 'VAN_INVENTORY',
+                    reference_id: inventoryId,
+                    movement_type: movementType,
+                },
+            });
+            if (existingMovements > 0) {
+                return res.status(409).json({
+                    success: false,
+                    message: `${movementType} stock movements have already been processed for van inventory #${inventoryId}`,
+                    data: {
+                        van_inventory_id: inventoryId,
+                        movement_type: movementType,
+                        movement_count: existingMovements,
+                    },
+                });
+            }
+            const approvalRequest = await prisma_client_1.default.sfa_d_requests.findFirst({
+                where: {
+                    request_type: 'VAN_INVENTORY',
+                    reference_id: inventoryId,
+                },
+                orderBy: { createdate: 'desc' },
+                select: { id: true, request_data: true },
+            });
+            let requestData = null;
+            if (approvalRequest?.request_data) {
+                try {
+                    requestData = JSON.parse(approvalRequest.request_data);
+                }
+                catch (parseErr) {
+                    console.error(`Failed to parse request_data for van inventory #${inventoryId}:`, parseErr);
+                }
+            }
+            const actingUserId = Number(req.user?.id) || 1;
+            const result = await exports.vanInventoryController.processApprovedVanInventoryStockWithRetry(inventoryId, actingUserId, requestData, {
+                requestId: approvalRequest?.id ?? null,
+                path: req.originalUrl || req.path,
+                method: req.method,
+            });
+            if (!result.success) {
+                return res.status(500).json({
+                    success: false,
+                    message: 'Failed to reprocess van inventory stock',
+                    error: result.error,
+                    attempts: result.attempts,
+                });
+            }
+            const finalMovementCount = await prisma_client_1.default.stock_movements.count({
+                where: {
+                    reference_type: 'VAN_INVENTORY',
+                    reference_id: inventoryId,
+                    movement_type: movementType,
+                },
+            });
+            return res.status(200).json({
+                success: true,
+                message: 'Van inventory stock reprocessed successfully',
+                data: {
+                    van_inventory_id: inventoryId,
+                    movement_type: movementType,
+                    movement_count: finalMovementCount,
+                    attempts: result.attempts,
+                },
+            });
+        }
+        catch (error) {
+            console.error('Reprocess Approved Van Inventory Stock Error:', error);
+            return res.status(500).json({
+                success: false,
+                message: 'Failed to reprocess van inventory stock',
+                error: error.message,
+            });
+        }
     },
     /**
      * Controller method to getSalespersonInventoryItems

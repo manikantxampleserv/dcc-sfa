@@ -166,7 +166,7 @@ export const useCurrentUser = () => {
     queryFn: () => userService.getUserProfile(),
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000, // 10 minutes (formerly cacheTime)
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
     refetchOnMount: true,
     refetchOnReconnect: true,
     retry: 1,

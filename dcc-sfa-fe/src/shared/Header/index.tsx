@@ -83,10 +83,10 @@ const Header: React.FC<HeaderProps> = ({ sidebarOpen, toggleSidebar }) => {
       status: 'P',
     },
     {
-      retry: 2,
+      retry: 1,
       refetchOnMount: 'always',
-      refetchOnWindowFocus: true,
-      refetchInterval: 15000,
+      refetchOnWindowFocus: false,
+      refetchInterval: 60000,
     }
   );
 
