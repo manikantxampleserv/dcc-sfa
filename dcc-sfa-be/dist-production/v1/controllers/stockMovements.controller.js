@@ -53,8 +53,11 @@ const serializeStockMovement = (sm) => ({
             status: sm.van_inventory_stock_movements.status || 'A',
             loading_type: sm.van_inventory_stock_movements.loading_type || 'L',
             document_date: sm.van_inventory_stock_movements.document_date || null,
-            items_count: sm.van_inventory_stock_movements.van_inventory_items_inventory
-                ?.length || 0,
+            items_count: sm.van_inventory_stock_movements._count
+                ?.van_inventory_items_inventory ??
+                sm.van_inventory_stock_movements.van_inventory_items_inventory
+                    ?.length ??
+                0,
         }
         : null,
 });
@@ -94,14 +97,22 @@ exports.stockMovementsController = {
                     stock_movements_from_location: true,
                     stock_movements_to_location: true,
                     van_inventory_stock_movements: {
-                        include: {
-                            van_inventory_depot: true,
-                            van_inventory_items_inventory: {
-                                include: {
-                                    van_inventory_items_products: true,
+                        select: {
+                            id: true,
+                            user_id: true,
+                            status: true,
+                            loading_type: true,
+                            document_date: true,
+                            van_inventory_depot: {
+                                select: {
+                                    name: true,
                                 },
                             },
-                            van_inventory_users: true,
+                            _count: {
+                                select: {
+                                    van_inventory_items_inventory: true,
+                                },
+                            },
                         },
                     },
                 },
@@ -153,14 +164,22 @@ exports.stockMovementsController = {
                     stock_movements_from_location: true,
                     stock_movements_to_location: true,
                     van_inventory_stock_movements: {
-                        include: {
-                            van_inventory_depot: true,
-                            van_inventory_items_inventory: {
-                                include: {
-                                    van_inventory_items_products: true,
+                        select: {
+                            id: true,
+                            user_id: true,
+                            status: true,
+                            loading_type: true,
+                            document_date: true,
+                            van_inventory_depot: {
+                                select: {
+                                    name: true,
                                 },
                             },
-                            van_inventory_users: true,
+                            _count: {
+                                select: {
+                                    van_inventory_items_inventory: true,
+                                },
+                            },
                         },
                     },
                 },
@@ -212,30 +231,27 @@ exports.stockMovementsController = {
                         ? `Location ${vanInventory.location_id}`
                         : null),
             ]));
-            // Calculate statistics
-            const [totalStockMovements, activeStockMovements, inactiveStockMovements, stockMovementsThisMonth, totalInMovements, totalOutMovements, totalTransferMovements,] = await Promise.all([
-                prisma_client_1.default.stock_movements.count(),
-                prisma_client_1.default.stock_movements.count({ where: { is_active: 'Y' } }),
-                prisma_client_1.default.stock_movements.count({ where: { is_active: 'N' } }),
-                prisma_client_1.default.stock_movements.count({
-                    where: {
-                        createdate: {
-                            gte: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
-                        },
-                    },
-                }),
-                prisma_client_1.default.stock_movements.count({ where: { movement_type: 'IN' } }),
-                prisma_client_1.default.stock_movements.count({ where: { movement_type: 'OUT' } }),
-                prisma_client_1.default.stock_movements.count({ where: { movement_type: 'TRANSFER' } }),
-            ]);
+            // Calculate statistics in a single conditional-aggregation scan
+            const startOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+            const [statsRow] = await prisma_client_1.default.$queryRaw `
+        SELECT
+          COUNT(*) AS total_stock_movements,
+          SUM(CASE WHEN is_active = 'Y' THEN 1 ELSE 0 END) AS active_stock_movements,
+          SUM(CASE WHEN is_active = 'N' THEN 1 ELSE 0 END) AS inactive_stock_movements,
+          SUM(CASE WHEN createdate >= ${startOfMonth} THEN 1 ELSE 0 END) AS stock_movements_this_month,
+          SUM(CASE WHEN movement_type = 'IN' THEN 1 ELSE 0 END) AS total_in_movements,
+          SUM(CASE WHEN movement_type = 'OUT' THEN 1 ELSE 0 END) AS total_out_movements,
+          SUM(CASE WHEN movement_type = 'TRANSFER' THEN 1 ELSE 0 END) AS total_transfer_movements
+        FROM stock_movements
+      `;
             const stats = {
-                total_stock_movements: totalStockMovements,
-                active_stock_movements: activeStockMovements,
-                inactive_stock_movements: inactiveStockMovements,
-                stock_movements_this_month: stockMovementsThisMonth,
-                total_in_movements: totalInMovements,
-                total_out_movements: totalOutMovements,
-                total_transfer_movements: totalTransferMovements,
+                total_stock_movements: Number(statsRow?.total_stock_movements ?? 0),
+                active_stock_movements: Number(statsRow?.active_stock_movements ?? 0),
+                inactive_stock_movements: Number(statsRow?.inactive_stock_movements ?? 0),
+                stock_movements_this_month: Number(statsRow?.stock_movements_this_month ?? 0),
+                total_in_movements: Number(statsRow?.total_in_movements ?? 0),
+                total_out_movements: Number(statsRow?.total_out_movements ?? 0),
+                total_transfer_movements: Number(statsRow?.total_transfer_movements ?? 0),
             };
             res.success('Stock Movements retrieved successfully', data.map((sm) => {
                 let custom_location_key = null;
@@ -277,14 +293,22 @@ exports.stockMovementsController = {
                     stock_movements_from_location: true,
                     stock_movements_to_location: true,
                     van_inventory_stock_movements: {
-                        include: {
-                            van_inventory_depot: true,
-                            van_inventory_items_inventory: {
-                                include: {
-                                    van_inventory_items_products: true,
+                        select: {
+                            id: true,
+                            user_id: true,
+                            status: true,
+                            loading_type: true,
+                            document_date: true,
+                            van_inventory_depot: {
+                                select: {
+                                    name: true,
                                 },
                             },
-                            van_inventory_users: true,
+                            _count: {
+                                select: {
+                                    van_inventory_items_inventory: true,
+                                },
+                            },
                         },
                     },
                 },
