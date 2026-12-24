@@ -11,6 +11,7 @@ const prisma_client_1 = __importDefault(require("../../configs/prisma.client"));
 const ipUtils_1 = require("../../utils/ipUtils");
 const mailer_1 = require("../../utils/mailer");
 const otp_util_1 = require("../../utils/otp.util");
+const auth_middleware_1 = require("../../middlewares/auth.middleware");
 const truncateString = (str, maxLength) => {
     if (!str)
         return 'Unknown';
@@ -261,6 +262,7 @@ const login = async (req, res) => {
                         updated_by: user.id,
                     },
                 });
+                (0, auth_middleware_1.invalidateUserAuthCache)(user.id);
                 await prisma_client_1.default.login_history.updateMany({
                     where: {
                         user_id: user.id,
@@ -369,6 +371,7 @@ const logout = async (req, res) => {
                 updated_by: req.user.id,
             },
         });
+        (0, auth_middleware_1.invalidateTokenCache)(req.token);
         await prisma_client_1.default.login_history.updateMany({
             where: {
                 user_id: req.user.id,
@@ -605,6 +608,7 @@ const resetPassword = async (req, res) => {
                 updated_by: user.id,
             },
         });
+        (0, auth_middleware_1.invalidateUserAuthCache)(user.id);
         console.log(`Password reset successfully for user: ${decoded.email}`);
         return res.success('Password has been reset successfully. Please login with your new password.');
     }

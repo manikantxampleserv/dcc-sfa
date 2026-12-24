@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.depotsController = void 0;
+const client_1 = require("@prisma/client");
 const paginate_1 = require("../../utils/paginate");
 const prisma_client_1 = __importDefault(require("../../configs/prisma.client"));
 const permissions_config_1 = require("../../configs/permissions.config");
@@ -121,13 +122,17 @@ exports.depotsController = {
                 return res.status(400).json({ message: 'Depot name is required' });
             }
             const newCode = await generatedDepotCode(data.name);
-            let sapCode = data.sap_code && data.sap_code.trim() !== '' ? data.sap_code.trim() : null;
+            let sapCode = data.sap_code && data.sap_code.trim() !== ''
+                ? data.sap_code.trim()
+                : null;
             if (sapCode) {
                 const existingSapCode = await prisma_client_1.default.depots.findFirst({
                     where: { sap_code: sapCode },
                 });
                 if (existingSapCode) {
-                    return res.status(409).json({ message: 'Depot with this sap_code already exists' });
+                    return res
+                        .status(409)
+                        .json({ message: 'Depot with this sap_code already exists' });
                 }
             }
             const depot = await prisma_client_1.default.depots.create({
@@ -135,7 +140,9 @@ exports.depotsController = {
                     ...data,
                     sap_code: sapCode,
                     code: data.code || newCode,
-                    default_outlet_id: data.default_outlet_id ? Number(data.default_outlet_id) : null,
+                    default_outlet_id: data.default_outlet_id
+                        ? Number(data.default_outlet_id)
+                        : null,
                     createdby: data.createdby ? Number(data.createdby) : 1,
                     log_inst: data.log_inst || 1,
                     createdate: new Date(),
@@ -195,7 +202,7 @@ exports.depotsController = {
                 }
             }
             const filters = {
-                is_active: isActive,
+                ...(isActive && { is_active: isActive }),
                 name: { not: { startsWith: 'Van -' } },
                 ...(search && {
                     OR: [
@@ -237,67 +244,84 @@ exports.depotsController = {
             else if (depot_id) {
                 filters.id = Number(depot_id);
             }
-            const countFilter = {
-                name: { not: { startsWith: 'Van -' } },
-                ...(isScopeRestricted && {
-                    id: userDepotIds.length > 0 ? { in: userDepotIds } : -1,
-                }),
-            };
-            const totalDepots = await prisma_client_1.default.depots.count({
-                where: countFilter,
-            });
-            const activeDepots = await prisma_client_1.default.depots.count({
-                where: { ...countFilter, is_active: 'Y' },
-            });
-            const inactiveDepots = await prisma_client_1.default.depots.count({
-                where: { ...countFilter, is_active: 'N' },
-            });
             const now = new Date();
             const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
             const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-            const newDepotsThisMonth = await prisma_client_1.default.depots.count({
-                where: {
-                    ...countFilter,
-                    createdate: {
-                        gte: startOfMonth,
-                        lt: endOfMonth,
-                    },
-                },
-            });
-            const stats = {
-                total_depots: totalDepots,
-                active_depots: activeDepots,
-                inactive_depots: inactiveDepots,
-                new_depots: newDepotsThisMonth,
-            };
-            const { data, pagination } = await (0, paginate_1.paginate)({
-                model: prisma_client_1.default.depots,
-                filters,
-                page: page_num,
-                limit: limit_num,
-                orderBy: { createdate: 'desc' },
-                include: {
-                    depot_companies: true,
-                    user_depots_depot_id: {
-                        include: {
-                            users_depots_users: {
-                                select: {
-                                    id: true,
-                                    name: true,
-                                    email: true,
-                                },
-                            },
+            const statsWhereClauses = [
+                client_1.Prisma.sql `name NOT LIKE 'Van -%'`,
+            ];
+            if (isScopeRestricted) {
+                if (userDepotIds.length > 0) {
+                    statsWhereClauses.push(client_1.Prisma.sql `id IN (${client_1.Prisma.join(userDepotIds)})`);
+                }
+                else {
+                    statsWhereClauses.push(client_1.Prisma.sql `1 = 0`);
+                }
+            }
+            const [statsRows, { data, pagination }] = await Promise.all([
+                prisma_client_1.default.$queryRaw(client_1.Prisma.sql `
+          SELECT
+            COUNT(*) AS total_depots,
+            SUM(CASE WHEN is_active = 'Y' THEN 1 ELSE 0 END) AS active_depots,
+            SUM(CASE WHEN is_active = 'N' THEN 1 ELSE 0 END) AS inactive_depots,
+            SUM(CASE WHEN createdate >= ${startOfMonth} AND createdate < ${endOfMonth} THEN 1 ELSE 0 END) AS new_depots
+          FROM depots
+          WHERE ${client_1.Prisma.join(statsWhereClauses, ' AND ')}
+        `),
+                (0, paginate_1.paginate)({
+                    model: prisma_client_1.default.depots,
+                    filters,
+                    page: page_num,
+                    limit: limit_num,
+                    orderBy: { createdate: 'desc' },
+                    select: {
+                        id: true,
+                        parent_id: true,
+                        name: true,
+                        code: true,
+                        sap_code: true,
+                        address: true,
+                        city: true,
+                        state: true,
+                        region_id: true,
+                        city_id: true,
+                        district_id: true,
+                        zipcode: true,
+                        phone_number: true,
+                        email: true,
+                        manager_id: true,
+                        supervisor_id: true,
+                        coordinator_id: true,
+                        latitude: true,
+                        longitude: true,
+                        is_active: true,
+                        createdby: true,
+                        createdate: true,
+                        updatedate: true,
+                        updatedby: true,
+                        default_outlet_id: true,
+                        depot_companies: { select: { id: true, name: true, code: true } },
+                        depots_manager: { select: { id: true, name: true, email: true } },
+                        depots_supervisior: {
+                            select: { id: true, name: true, email: true },
                         },
+                        depots_coodrinator: {
+                            select: { id: true, name: true, email: true },
+                        },
+                        depots_region: { select: { id: true, name: true, code: true } },
+                        depots_city: { select: { id: true, name: true, code: true } },
+                        depots_district: { select: { id: true, name: true, code: true } },
+                        default_outlet: { select: { id: true, name: true, code: true } },
                     },
-                    depots_manager: true,
-                    depots_supervisior: true,
-                    depots_coodrinator: true,
-                    depots_region: true,
-                    depots_city: true,
-                    depots_district: true,
-                    default_outlet: true,
-                },
-            });
+                }),
+            ]);
+            const statsRow = statsRows[0];
+            const stats = {
+                total_depots: Number(statsRow?.total_depots ?? 0),
+                active_depots: Number(statsRow?.active_depots ?? 0),
+                inactive_depots: Number(statsRow?.inactive_depots ?? 0),
+                new_depots: Number(statsRow?.new_depots ?? 0),
+            };
             res.json({
                 success: true,
                 message: 'Depots retrieved successfully',
@@ -367,22 +391,28 @@ exports.depotsController = {
             if (!existingDepot) {
                 return res.status(404).json({ message: 'Depot not found' });
             }
-            let sapCode = req.body.sap_code && req.body.sap_code.trim() !== '' ? req.body.sap_code.trim() : null;
+            let sapCode = req.body.sap_code && req.body.sap_code.trim() !== ''
+                ? req.body.sap_code.trim()
+                : null;
             if (sapCode && sapCode !== existingDepot.sap_code) {
                 const existingSapCode = await prisma_client_1.default.depots.findFirst({
                     where: {
                         sap_code: sapCode,
-                        id: { not: Number(id) }
-                    }
+                        id: { not: Number(id) },
+                    },
                 });
                 if (existingSapCode) {
-                    return res.status(409).json({ message: 'Depot with this sap_code already exists' });
+                    return res
+                        .status(409)
+                        .json({ message: 'Depot with this sap_code already exists' });
                 }
             }
             const data = {
                 ...req.body,
                 sap_code: sapCode,
-                default_outlet_id: req.body.default_outlet_id ? Number(req.body.default_outlet_id) : null,
+                default_outlet_id: req.body.default_outlet_id
+                    ? Number(req.body.default_outlet_id)
+                    : null,
                 updatedate: new Date(),
             };
             const depot = await prisma_client_1.default.depots.update({

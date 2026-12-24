@@ -3,6 +3,9 @@ type PermissionItem = {
     module: Modules;
     action: Actions;
 };
+export declare const invalidateTokenCache: (token?: string) => void;
+export declare const invalidateUserAuthCache: (userId?: number) => void;
+export declare const clearAuthCache: () => void;
 export declare const authenticateToken: (req: any, res: any, next: any) => Promise<any>;
 export declare const authenticateApiToken: (req: any, res: any, next: any) => Promise<any>;
 /**

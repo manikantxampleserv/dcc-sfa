@@ -11,6 +11,7 @@ const blackbaze_1 = require("../../utils/blackbaze");
 const paginate_1 = require("../../utils/paginate");
 const permissions_config_1 = require("../../configs/permissions.config");
 const hiddenUsers_config_1 = require("../../configs/hiddenUsers.config");
+const auth_middleware_1 = require("../../middlewares/auth.middleware");
 const serializeUser = (user, includeCreatedAt = false, includeUpdatedAt = false) => ({
     id: user.id,
     email: user.email,
@@ -980,6 +981,7 @@ exports.userController = {
                 });
                 await tx.users.delete({ where: { id: Number(id) } });
             });
+            (0, auth_middleware_1.invalidateUserAuthCache)(Number(id));
             res.success('User deleted successfully', null, 200);
         }
         catch (error) {

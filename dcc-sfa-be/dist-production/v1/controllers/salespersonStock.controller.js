@@ -715,68 +715,82 @@ async function handleAllSalespersons(req, res, pageNum, limitNum) {
     let overallBatches = 0;
     let overallSerials = 0;
     const allSalespersonIds = allSalespersons.map(sp => sp.id);
-    const containerSubUsers = await prisma_client_1.default.van_inventory.findMany({
-        where: {
-            user_id: { in: allSalespersonIds },
-            sale_type: 'container',
-            is_active: 'Y',
-            status: 'A',
-        },
-        select: {
-            user_id: true,
-            van_inventory_sub_users: {
-                where: { is_active: 'Y' },
-                select: { user_id: true },
+    if (allSalespersonIds.length === 0) {
+        const emptyStats = {
+            total_salespersons: 0,
+            total_van_inventories: 0,
+            total_items: 0,
+            today_invoices: 0,
+            total_groups: 0,
+            active_users: 0,
+            total_active_salesmen: 0,
+            total_unique_products: 0,
+            total_quantity: 0,
+            total_remaining_quantity: 0,
+            total_batches: 0,
+            total_serials: 0,
+        };
+        const searchStr = typeof search === 'string' ? search.trim().toLowerCase() : '';
+        return res.json({
+            success: true,
+            message: 'All salesperson inventory data retrieved successfully',
+            data: [],
+            filters: {
+                product_id: product_id || null,
+                batch_status: batch_status || null,
+                serial_status: serial_status || null,
+                search: searchStr || null,
             },
-        },
-    });
-    const linkedIdsByMain = new Map();
-    const allRelevantSalespersonIds = new Set();
-    for (const sp of allSalespersons) {
-        const groupIds = new Set([sp.id]);
-        for (const sub of sp.sub_inventory_users || []) {
-            groupIds.add(sub.id);
-        }
-        linkedIdsByMain.set(sp.id, groupIds);
-        groupIds.forEach(id => allRelevantSalespersonIds.add(id));
+            statistics: emptyStats,
+            stats: emptyStats,
+            pagination: buildPagination(pageNum, limitNum, 0),
+        });
     }
-    for (const inv of containerSubUsers) {
-        const groupIds = linkedIdsByMain.get(inv.user_id);
-        if (!groupIds)
-            continue;
-        for (const sub of inv.van_inventory_sub_users || []) {
-            groupIds.add(sub.user_id);
-            allRelevantSalespersonIds.add(sub.user_id);
-        }
-    }
-    /** Bulk fetch van inventory counts */
-    const vanInventoriesCounts = await prisma_client_1.default.van_inventory.groupBy({
-        by: ['user_id'],
-        where: { user_id: { in: allSalespersonIds }, is_active: 'Y' },
-        _count: { id: true },
-    });
-    const vanInventoryCountMap = new Map(vanInventoriesCounts.map((item) => [item.user_id, item._count.id]));
-    /** Bulk fetch stock records */
     const stockWhere = {
         AND: [
             { salesperson_id: { in: allSalespersonIds } },
             { OR: [{ is_unloadAll: 'N' }, { is_unloadAll: null }] },
+            { OR: [{ current_stock: { gt: 0 } }, { base_quantity: { gt: 0 } }] },
         ],
         is_active: 'Y',
     };
     if (product_id)
         stockWhere.product_id = parseInt(product_id, 10);
-    const stockRecordsAll = await prisma_client_1.default.inventory_stock.findMany({
-        where: stockWhere,
-        select: {
-            salesperson_id: true,
-            product_id: true,
-            current_stock: true,
-            base_quantity: true,
-            batch_id: true,
-            serial_number_id: true,
-        },
-    });
+    /** Run independent bulk lookups in parallel instead of sequentially */
+    const [containerSubUsers, vanInventoriesCounts, stockRecordsAll] = await Promise.all([
+        prisma_client_1.default.van_inventory.findMany({
+            where: {
+                user_id: { in: allSalespersonIds },
+                sale_type: 'container',
+                is_active: 'Y',
+                status: 'A',
+            },
+            select: {
+                user_id: true,
+                van_inventory_sub_users: {
+                    where: { is_active: 'Y' },
+                    select: { user_id: true },
+                },
+            },
+        }),
+        prisma_client_1.default.van_inventory.groupBy({
+            by: ['user_id'],
+            where: { user_id: { in: allSalespersonIds }, is_active: 'Y' },
+            _count: { id: true },
+        }),
+        prisma_client_1.default.inventory_stock.findMany({
+            where: stockWhere,
+            select: {
+                salesperson_id: true,
+                product_id: true,
+                current_stock: true,
+                base_quantity: true,
+                batch_id: true,
+                serial_number_id: true,
+            },
+        }),
+    ]);
+    const vanInventoryCountMap = new Map(vanInventoriesCounts.map((item) => [item.user_id, item._count.id]));
     /** Group stock records by salesperson */
     const stockBySalesperson = new Map();
     for (const s of stockRecordsAll) {
@@ -787,18 +801,40 @@ async function handleAllSalespersons(req, res, pageNum, limitNum) {
             stockBySalesperson.get(s.salesperson_id).push(s);
         }
     }
-    /** Bulk fetch today's invoices count */
+    const linkedIdsByMain = new Map();
+    const activeRelevantSalespersonIds = new Set();
+    for (const sp of allSalespersons) {
+        if (!stockBySalesperson.has(sp.id))
+            continue;
+        const groupIds = new Set([sp.id]);
+        for (const sub of sp.sub_inventory_users || []) {
+            groupIds.add(sub.id);
+        }
+        linkedIdsByMain.set(sp.id, groupIds);
+        groupIds.forEach(id => activeRelevantSalespersonIds.add(id));
+    }
+    for (const inv of containerSubUsers) {
+        const groupIds = linkedIdsByMain.get(inv.user_id);
+        if (!groupIds)
+            continue;
+        for (const sub of inv.van_inventory_sub_users || []) {
+            groupIds.add(sub.user_id);
+            activeRelevantSalespersonIds.add(sub.user_id);
+        }
+    }
     const todayDate = new Date();
     todayDate.setHours(0, 0, 0, 0);
-    const todayInvoicesCounts = await prisma_client_1.default.invoices.groupBy({
-        by: ['salesperson_id'],
-        where: {
-            salesperson_id: { in: Array.from(allRelevantSalespersonIds) },
-            invoice_date: { gte: todayDate },
-            is_active: 'Y',
-        },
-        _count: { id: true },
-    });
+    const todayInvoicesCounts = activeRelevantSalespersonIds.size > 0
+        ? await prisma_client_1.default.invoices.groupBy({
+            by: ['salesperson_id'],
+            where: {
+                salesperson_id: { in: Array.from(activeRelevantSalespersonIds) },
+                invoice_date: { gte: todayDate },
+                is_active: 'Y',
+            },
+            _count: { id: true },
+        })
+        : [];
     const todayInvoicesCountMap = new Map(todayInvoicesCounts.map((item) => [
         item.salesperson_id,
         item._count.id,

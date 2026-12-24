@@ -8,6 +8,7 @@ const express_validator_1 = require("express-validator");
 const prisma_client_1 = __importDefault(require("../../configs/prisma.client"));
 const ipLocation_util_1 = require("../../utils/ipLocation.util");
 const hiddenUsers_config_1 = require("../../configs/hiddenUsers.config");
+const auth_middleware_1 = require("../../middlewares/auth.middleware");
 const getApiTokens = async (req, res) => {
     try {
         const errors = (0, express_validator_1.validationResult)(req);
@@ -234,6 +235,7 @@ const revokeApiToken = async (req, res) => {
                 },
             },
         });
+        (0, auth_middleware_1.invalidateTokenCache)(token.token);
         res.status(200).json({
             success: true,
             message: 'API token revoked successfully',
@@ -293,6 +295,7 @@ const activateApiToken = async (req, res) => {
                 },
             },
         });
+        (0, auth_middleware_1.invalidateTokenCache)(token.token);
         res.status(200).json({
             success: true,
             message: 'API token activated successfully',
@@ -358,6 +361,7 @@ const deactivateApiToken = async (req, res) => {
                 },
             },
         });
+        (0, auth_middleware_1.invalidateTokenCache)(token.token);
         res.status(200).json({
             success: true,
             message: 'API token deactivated successfully',
@@ -396,6 +400,7 @@ const deleteApiToken = async (req, res) => {
         await prisma_client_1.default.api_tokens.delete({
             where: { id: tokenId },
         });
+        (0, auth_middleware_1.invalidateTokenCache)(token.token);
         res.status(200).json({
             success: true,
             message: 'API token deleted successfully',
@@ -439,6 +444,7 @@ const revokeAllUserTokens = async (req, res) => {
                 updated_date: new Date(),
             },
         });
+        (0, auth_middleware_1.invalidateUserAuthCache)(targetUserId);
         res.status(200).json({
             success: true,
             message: `${result.count} API tokens revoked successfully`,
@@ -474,6 +480,7 @@ const revokeAllTokens = async (req, res) => {
                 updated_date: new Date(),
             },
         });
+        (0, auth_middleware_1.clearAuthCache)();
         res.status(200).json({
             success: true,
             message: `${result.count} API tokens revoked successfully`,
@@ -532,6 +539,9 @@ const revokeAllSalespersonTokens = async (req, res) => {
                 updated_date: new Date(),
             },
         });
+        for (const id of userIds) {
+            (0, auth_middleware_1.invalidateUserAuthCache)(id);
+        }
         res.status(200).json({
             success: true,
             message: `${result.count} salesperson API tokens revoked successfully`,
